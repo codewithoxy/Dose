@@ -1,0 +1,170 @@
+# Turn on accounts: sign-up, email codes, sign-in codes, forgot password
+
+Do these steps **in this order**. Turning on sign-ups before email works would leave new users stuck waiting for a code that never arrives.
+
+Time needed: about 30 minutes.
+
+---
+
+## Step 1. Upload the new files to GitHub
+
+Upload `index.html`, `app.js`, `styles.css`, `README.md`, `SETUP-ACCOUNTS.md` and the `supabase` folder.
+If you haven't uploaded the Help page update yet, upload its `help` folder too.
+Don't upload or change `config.js`.
+
+Commit message: `Add sign-up, sign-in codes, forgot password and optional phone`
+
+## Step 2. Run the database setup
+
+Supabase → **SQL Editor** → **New query** → paste all of `supabase/signup.sql` → **Run**.
+
+You should see "Success. No rows returned".
+
+**Why:** this creates usernames and optional phone numbers (`profiles`), invite codes (`invite_codes`), and the database "lock" that rejects any sign-up without a valid invite code.
+
+Already ran an earlier copy of `signup.sql`? Run this one anyway. It's safe to run again and adds the phone column.
+
+**Your own username:** your account got one made from your email. To pick your own, run this (change both values):
+
+```sql
+update public.profiles set username = 'ayush'
+where id = (select id from auth.users where email = 'you@gmail.com');
+```
+
+## Step 3. Get a Gmail App Password (for sending emails)
+
+Supabase's built-in email only sends to you (your project's team), so your friends would never get their codes. You'll send through your Gmail instead.
+
+1. Open your Google Account → **Security**.
+2. Turn on **2-Step Verification** if it's off. App passwords need it.
+3. Search for **App passwords** in the account search bar and open it.
+4. Name it `Dose Supabase` → **Create**.
+5. Copy the 16-character password. You'll see it only once.
+
+**Treat it like a password:** it can send email as you. Never put it in `config.js` or GitHub. It goes only into Supabase.
+
+## Step 4. Connect Gmail to Supabase
+
+Supabase → **Authentication** → **Emails** → **SMTP Settings** → turn on **Enable custom SMTP**.
+
+| Field | Value |
+|---|---|
+| Sender email | your Gmail address |
+| Sender name | `Dose` |
+| Host | `smtp.gmail.com` |
+| Port number | `465` |
+| Username | your Gmail address |
+| Password | the 16-character App Password (no spaces) |
+
+Click **Save changes**. Supabase checks the connection when you save.
+
+Note: your friends will see your Gmail address as the sender.
+
+## Step 5. Put the code in the emails
+
+Supabase → **Authentication** → **Emails** → **Templates**.
+
+**Confirm signup** template. Subject: `Your Dose code`. Message body:
+
+```html
+<h2>Confirm your email</h2>
+<p>Enter this code in Dose to finish creating your account:</p>
+<p style="font-size:28px;font-weight:bold;letter-spacing:6px">{{ .Token }}</p>
+<p>The code expires in 1 hour. If you didn't sign up for Dose, ignore this email.</p>
+```
+
+**Reset password** template. Subject: `Your Dose password reset code`. Message body:
+
+```html
+<h2>Reset your password</h2>
+<p>Enter this code in Dose, then choose a new password:</p>
+<p style="font-size:28px;font-weight:bold;letter-spacing:6px">{{ .Token }}</p>
+<p>The code expires in 1 hour. If you didn't ask for this, ignore this email. Your password stays the same.</p>
+```
+
+**Magic Link** template (used by "Email me a sign-in code"). Subject: `Your Dose sign-in code`. Message body:
+
+```html
+<h2>Sign in to Dose</h2>
+<p>Enter this code in Dose to sign in:</p>
+<p style="font-size:28px;font-weight:bold;letter-spacing:6px">{{ .Token }}</p>
+<p>The code expires in 1 hour. If you didn't try to sign in, ignore this email. Nobody can sign in without this code.</p>
+```
+
+Save each of the three.
+
+**Why only the code and no link:** some email apps open links by themselves to scan them, which can use up the code before your friend types it.
+
+## Step 6. Turn on sign-ups
+
+Supabase → **Authentication** → **Sign In / Providers**:
+
+1. **Allow new users to sign up** → **On**.
+2. Open **Email** in the provider list:
+   - **Confirm email** → **On** (must stay on).
+   - **Minimum password length** → `8`.
+3. Save.
+
+Supabase → **Authentication** → **URL Configuration**:
+
+- **Site URL** → `https://codewithoxy.github.io/Dose/`
+- **Redirect URLs** → add `https://codewithoxy.github.io/Dose/`
+
+## Step 7. Create an invite code
+
+SQL Editor → New query:
+
+```sql
+insert into public.invite_codes (max_uses, note, code)
+values (2, 'friends', upper(encode(extensions.gen_random_bytes(5), 'hex')))
+returning code;
+```
+
+It shows a code like `1E8ED29A18`, which works for 2 sign-ups. Send it to your friends privately.
+
+Other useful commands:
+
+```sql
+-- see all codes and how often they were used
+select code, uses, max_uses, active, note, created_at from public.invite_codes order by created_at desc;
+
+-- switch a code off
+update public.invite_codes set active = false where code = '1E8ED29A18';
+
+-- see who has signed up
+select p.username, u.email, u.created_at, u.email_confirmed_at is not null as confirmed
+from public.profiles p join auth.users u on u.id = p.id order by u.created_at;
+```
+
+## Step 8. Test it yourself before your friends do
+
+1. Hard-refresh the site with **Ctrl + Shift + R**.
+2. Sign out, then press **Forgot password?** with your own email.
+3. Check that the email arrives (look in spam too), enter the code and a new password.
+4. ✅ If you land in the app, email works, and your friends can sign up.
+5. Sign out and try **Email me a sign-in code** too. That checks the Magic Link template.
+
+---
+
+## Good to know
+
+- **Phone numbers are optional contact info.** People can add one at sign-up or later in Settings → Account. They're saved in international format (`+919876543210`). Nobody checks that a number is real, and Dose never sends SMS. See them with:
+  ```sql
+  select p.username, p.phone, u.email from public.profiles p join auth.users u on u.id = p.id order by p.username;
+  ```
+
+- **The dashboard's "Add user" button stops working** with "Database error creating new user". That's the lock doing its job: every new account needs an invite code. Make a code and use the sign-up page instead.
+- **Codes expire after 1 hour.** People can ask for a new one after 60 seconds. Only the newest code works.
+- **An invite use is counted at sign-up**, even if the person never types the email code. Make another code if one runs out.
+- **Free Supabase rate limit:** with custom SMTP, Supabase sends up to 30 auth emails per hour by default. That's plenty for a few friends. Change it under Authentication → Rate Limits if needed.
+
+## If something goes wrong
+
+| What you see | What to check |
+|---|---|
+| "Sign-up isn't set up yet" | Step 2 wasn't run, or it failed. Run `signup.sql` again. |
+| "We couldn't send the email" | Step 4: check the App Password and that port is 465. |
+| Email arrives without a code | Step 5: the template must contain `{{ .Token }}`. Sign-in codes use the **Magic Link** template. |
+| "There's no account with this email" on sign-in with a code | That's expected for unknown emails: sign-in codes never create accounts. Create one with an invite code first. |
+| "Creating accounts is switched off" | Step 6: turn on Allow new users to sign up. |
+| Account created but no email ever | Step 4 isn't saved, or it's in spam. Check Authentication → Logs. |
