@@ -1,0 +1,565 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
+<title>Dose : Task Engine</title>
+<meta name="description" content="Dose is a personal day-wise task engine: log tasks with priority, time and category, tick them off, and track your progress.">
+<meta name="theme-color" content="#121212">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="icon" href="icons/favicon-32.png" type="image/png" sizes="32x32">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Dose">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
+<!-- fonts load without blocking the first paint; "optional" means no layout jump if they arrive late -->
+<link rel="preload" as="style" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=optional">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=optional" rel="stylesheet" media="print" onload="this.media='all'">
+<noscript><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=optional" rel="stylesheet"></noscript>
+<script>/* apply the saved theme before first paint, so there is no flash */
+try { const t = (JSON.parse(localStorage.getItem("dose.settings.v1") || "{}").theme) || "dark"; document.documentElement.dataset.theme = t === "system" ? (matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark") : t; } catch (e) {}</script>
+<link rel="stylesheet" href="styles.css">
+<script src="config.js"></script>
+<script>/* cloud mode: start fetching the Supabase library while the page parses */
+try { const c = window.DOSE_CONFIG || {}; if (c.supabaseUrl && !String(c.supabaseUrl).includes("YOUR_")) { const l = document.createElement("link"); l.rel = "modulepreload"; l.href = "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm"; document.head.appendChild(l);
+  /* signed out on this device: the sign-in train is the first big picture, so fetch its still frame now */
+  if (!Object.keys(localStorage).some((k) => /^sb-.+-auth-token$/.test(k))) { const i = document.createElement("link"); i.rel = "preload"; i.as = "image"; i.href = "media/train-poster.webp"; i.fetchPriority = "high"; document.head.appendChild(i); } } } catch (e) {}</script>
+</head>
+<body>
+
+<!-- ================= SIGN IN ================= -->
+<section id="auth" class="auth" hidden>
+  <div class="auth-left">
+    <div class="auth-brand"><img src="icons/icon.svg" alt="" width="28" height="28"><b>Dose</b></div>
+    <div class="auth-hero"><img class="train-img" alt="" width="420" height="222" decoding="async"></div>
+    <div class="auth-box">
+      <!-- SIGN IN -->
+      <div class="auth-view" data-view="signin">
+        <h1>Welcome back</h1>
+        <p class="muted">Sign in to your account</p>
+        <form id="authForm" class="auth-form" autocomplete="on" novalidate>
+          <label class="lbl" for="email">Email</label>
+          <input class="inp" id="email" type="email" required autocomplete="username" inputmode="email" autocapitalize="none" spellcheck="false" placeholder="you@example.com">
+          <div class="lbl-row"><label class="lbl" for="password">Password</label><button type="button" class="link" data-go="forgot">Forgot password?</button></div>
+          <div class="pw"><input class="inp" id="password" type="password" required autocomplete="current-password" placeholder="••••••••"><button type="button" class="eye" aria-label="Show password" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg></button></div>
+          <p id="authErr" class="err" role="alert" hidden></p>
+          <button class="btn btn-brand btn-lg" type="submit" id="authBtn">Sign in</button>
+        </form>
+        <div class="or"><span>or</span></div>
+        <button type="button" class="btn btn-ghost btn-lg wide" data-go="codein">Email me a sign-in code</button>
+        <p class="auth-alt">New here? <button type="button" class="link" data-go="signup">Create an account</button></p>
+      </div>
+
+      <!-- CREATE ACCOUNT -->
+      <div class="auth-view" data-view="signup" hidden>
+        <h1>Create your account</h1>
+        <p class="muted">You need an invite code from the admin.</p>
+        <form id="signupForm" class="auth-form" autocomplete="on" novalidate>
+          <label class="lbl" for="suUser">Username</label>
+          <input class="inp" id="suUser" required maxlength="20" autocomplete="nickname" autocapitalize="none" spellcheck="false" placeholder="rahul_k" aria-describedby="suUserHelp">
+          <small class="hint" id="suUserHelp">3 to 20 characters: letters, numbers or _</small>
+          <label class="lbl" for="suEmail">Email</label>
+          <input class="inp" id="suEmail" type="email" required autocomplete="email" inputmode="email" autocapitalize="none" spellcheck="false" placeholder="you@example.com" aria-describedby="suEmailHelp">
+          <small class="hint" id="suEmailHelp">We'll send a code here to confirm it's yours.</small>
+          <label class="lbl" for="suPhone">Phone <span class="opt">(optional)</span></label>
+          <input class="inp" id="suPhone" type="tel" maxlength="20" autocomplete="tel" inputmode="tel" placeholder="+91 98765 43210" aria-describedby="suPhoneHelp">
+          <small class="hint" id="suPhoneHelp">For contact only. Dose never sends SMS.</small>
+          <label class="lbl" for="suPw">Password</label>
+          <div class="pw"><input class="inp" id="suPw" type="password" required minlength="8" autocomplete="new-password" placeholder="At least 8 characters"><button type="button" class="eye" aria-label="Show password" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg></button></div>
+          <label class="lbl" for="suPw2">Confirm password</label>
+          <div class="pw"><input class="inp" id="suPw2" type="password" required minlength="8" autocomplete="new-password" placeholder="Type it again"><button type="button" class="eye" aria-label="Show password" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg></button></div>
+          <label class="lbl" for="suCode">Invite code</label>
+          <input class="inp mono-inp" id="suCode" required maxlength="40" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="e.g. 1E8ED29A18">
+          <p class="err" role="alert" hidden></p>
+          <button class="btn btn-brand btn-lg" type="submit">Create account</button>
+        </form>
+        <p class="auth-alt">Already have an account? <button type="button" class="link" data-go="signin">Sign in</button></p>
+      </div>
+
+      <!-- SIGN IN WITH AN EMAIL CODE: ASK FOR EMAIL -->
+      <div class="auth-view" data-view="codein" hidden>
+        <h1>Sign in with a code</h1>
+        <p class="muted">No password needed. We'll email you a code to sign in.</p>
+        <form id="codeinForm" class="auth-form" novalidate>
+          <label class="lbl" for="ciEmail">Email</label>
+          <input class="inp" id="ciEmail" type="email" required autocomplete="email" inputmode="email" autocapitalize="none" spellcheck="false" placeholder="you@example.com">
+          <p class="err" role="alert" hidden></p>
+          <button class="btn btn-brand btn-lg" type="submit">Email me a code</button>
+        </form>
+        <p class="auth-alt"><button type="button" class="link" data-go="signin">Sign in with password</button></p>
+      </div>
+
+      <!-- SIGN IN WITH AN EMAIL CODE: ENTER CODE -->
+      <div class="auth-view" data-view="codeverify" hidden>
+        <h1>Check your email</h1>
+        <p class="muted">We sent a sign-in code to <b class="em-to"></b>.</p>
+        <form id="codeverifyForm" class="auth-form" novalidate>
+          <label class="lbl" for="cvCode">Code</label>
+          <input class="inp otp" id="cvCode" required inputmode="numeric" autocomplete="one-time-code" maxlength="10" placeholder="Code from the email">
+          <small class="hint">It can take a minute. Check your spam folder too.</small>
+          <p class="err" role="alert" hidden></p>
+          <button class="btn btn-brand btn-lg" type="submit">Sign in</button>
+        </form>
+        <p class="auth-alt"><button type="button" class="link resend" data-kind="login">Send a new code</button> · <button type="button" class="link" data-go="codein">Use a different email</button></p>
+      </div>
+
+      <!-- CONFIRM EMAIL WITH CODE -->
+      <div class="auth-view" data-view="verify" hidden>
+        <h1>Check your email</h1>
+        <p class="muted">We sent a code to <b class="em-to"></b>. Enter it below to finish creating your account.</p>
+        <form id="verifyForm" class="auth-form" novalidate>
+          <label class="lbl" for="vfCode">Code</label>
+          <input class="inp otp" id="vfCode" required inputmode="numeric" autocomplete="one-time-code" maxlength="10" placeholder="Code from the email">
+          <small class="hint">It can take a minute. Check your spam folder too.</small>
+          <p class="err" role="alert" hidden></p>
+          <button class="btn btn-brand btn-lg" type="submit">Confirm email</button>
+        </form>
+        <p class="auth-alt"><button type="button" class="link resend" data-kind="signup">Send a new code</button> · <button type="button" class="link" data-go="signup">Use a different email</button></p>
+      </div>
+
+      <!-- FORGOT PASSWORD: ASK FOR EMAIL -->
+      <div class="auth-view" data-view="forgot" hidden>
+        <h1>Reset your password</h1>
+        <p class="muted">Enter your account's email. We'll send you a code to set a new password.</p>
+        <form id="forgotForm" class="auth-form" novalidate>
+          <label class="lbl" for="fgEmail">Email</label>
+          <input class="inp" id="fgEmail" type="email" required autocomplete="email" inputmode="email" autocapitalize="none" spellcheck="false" placeholder="you@example.com">
+          <p class="err" role="alert" hidden></p>
+          <button class="btn btn-brand btn-lg" type="submit">Send code</button>
+        </form>
+        <p class="auth-alt"><button type="button" class="link" data-go="signin">Back to sign in</button></p>
+      </div>
+
+      <!-- FORGOT PASSWORD: CODE + NEW PASSWORD -->
+      <div class="auth-view" data-view="reset" hidden>
+        <h1>Set a new password</h1>
+        <p class="muted">If <b class="em-to"></b> has an account, we've sent it a code. Enter it with your new password.</p>
+        <form id="resetForm" class="auth-form" novalidate>
+          <label class="lbl" for="rsCode">Code</label>
+          <input class="inp otp" id="rsCode" required inputmode="numeric" autocomplete="one-time-code" maxlength="10" placeholder="Code from the email">
+          <label class="lbl" for="rsPw">New password</label>
+          <div class="pw"><input class="inp" id="rsPw" type="password" required minlength="8" autocomplete="new-password" placeholder="At least 8 characters"><button type="button" class="eye" aria-label="Show password" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg></button></div>
+          <label class="lbl" for="rsPw2">Confirm new password</label>
+          <div class="pw"><input class="inp" id="rsPw2" type="password" required minlength="8" autocomplete="new-password" placeholder="Type it again"><button type="button" class="eye" aria-label="Show password" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg></button></div>
+          <p class="err" role="alert" hidden></p>
+          <button class="btn btn-brand btn-lg" type="submit">Set new password</button>
+        </form>
+        <p class="auth-alt"><button type="button" class="link resend" data-kind="recovery">Send a new code</button> · <button type="button" class="link" data-go="signin">Back to sign in</button></p>
+      </div>
+    </div>
+  </div>
+  <div class="auth-right" aria-hidden="true">
+    <img class="train-img" alt="" width="420" height="222" decoding="async">
+    <p class="auth-cap">Your day is a train. Every wagon is a task.</p>
+  </div>
+</section>
+
+<!-- ================= APP ================= -->
+<div id="app" hidden>
+  <div class="banner" id="banner" hidden>
+    <span class="banner-dot" aria-hidden="true"></span>
+    <span id="bannerText"></span>
+    <button type="button" class="banner-act" id="bannerAct"></button>
+    <button type="button" class="icon-btn sm" id="bannerX" aria-label="Dismiss notice">✕</button>
+  </div>
+
+  <header class="topbar">
+    <a class="logo" href="#overview" id="brand" aria-label="Dose home"><img src="icons/icon.svg" alt="" width="22" height="22"></a>
+    <nav class="crumbs" aria-label="Breadcrumb">
+      <span class="crumb hide-sm">Dose <span class="badge">FREE</span></span>
+      <span class="slash hide-sm" aria-hidden="true">/</span>
+      <div class="crumb daypick">
+        <button type="button" class="icon-btn sm" id="prevDay" aria-label="Previous day">‹</button>
+        <span class="dp-wrap"><span class="crumb-btn" aria-hidden="true"><span id="dayLabel">Today</span> <span class="chev">▾</span></span><input type="date" id="dayInput" aria-label="Pick a day"></span>
+        <button type="button" class="icon-btn sm" id="nextDay" aria-label="Next day">›</button>
+        <span class="badge badge-amber" id="dayBadge">TODAY</span>
+      </div>
+      <button type="button" class="btn btn-brand sm hide-sm" id="logBtn"><span aria-hidden="true">+</span> Log task</button>
+    </nav>
+    <div class="top-right">
+      <button type="button" class="search" id="searchBtn"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><span class="hide-sm">Search…</span><kbd class="hide-sm">Ctrl K</kbd></button>
+      <span class="lvl hide-sm" id="lvl" title="Level and XP"><b id="lvlN">LVL 1</b><span class="lvl-bar"><i id="lvlBar"></i></span><span id="lvlXp">0 XP</span></span>
+      <span class="sync" id="sync" data-s="connecting" title="Connecting"><i></i></span>
+      <button type="button" class="avatar" id="avatarBtn" aria-label="Account menu" aria-expanded="false"><span id="avatarTxt">D</span></button>
+      <div class="menu" id="acctMenu" hidden>
+        <p class="menu-head" id="acctEmail">Demo mode</p>
+        <a class="menu-item" href="#settings">Settings</a>
+        <p class="menu-label">Theme</p>
+        <label class="menu-item radio"><input type="radio" name="theme" value="dark"> Dark</label>
+        <label class="menu-item radio"><input type="radio" name="theme" value="system"> System</label>
+        <label class="menu-item radio"><input type="radio" name="theme" value="light"> Light</label>
+        <button type="button" class="menu-item" id="signOut" hidden>Sign out</button>
+      </div>
+    </div>
+  </header>
+
+  <aside class="rail" aria-label="Main">
+    <nav class="rail-in" id="rail"></nav>
+  </aside>
+
+  <main class="main" id="main">
+    <!-- TODAY -->
+    <section class="page today" data-page="overview" aria-labelledby="tdLeft">
+      <div class="td-hero">
+        <div class="td-num">
+          <h1 class="td-big" id="tdLeft">Today</h1>
+          <p class="td-sub" id="tdSub"></p>
+          <p class="td-meta" id="tdMeta"></p>
+        </div>
+        <div class="td-vis" id="tdVis" role="img" aria-label="Today's progress"></div>
+      </div>
+      <div class="td-seg" id="tdSeg" role="img" aria-label=""></div>
+      <div class="td-line" id="tdLine"></div>
+      <nav class="td-chips" id="tdChips" aria-label="Filter by category"></nav>
+      <div class="td-empty" id="tdEmpty" hidden>
+        <img id="tdEmptyImg" alt="" width="200" height="200" decoding="async">
+        <p>Add your first task for this day.</p>
+        <div class="td-empty-btns">
+          <button type="button" class="btn btn-brand" id="tdAdd">Add a task</button>
+          <button type="button" class="btn btn-ghost" id="tdBring" hidden>Bring to today</button>
+          <button type="button" class="btn btn-ghost" id="tdSample" hidden>Load a sample day</button>
+        </div>
+      </div>
+      <div class="td-next" id="tdNext" hidden></div>
+      <ul class="list td-list" id="tdList"></ul>
+      <form class="td-qa" id="tdQa" autocomplete="off">
+        <label for="tdQaIn" class="sr-only">Add a task</label>
+        <input id="tdQaIn" placeholder="Add a task… (!1 = High)" enterkeyhint="done">
+      </form>
+    </section>
+
+    <!-- TASKS -->
+    <section class="page" data-page="tasks" aria-labelledby="tkTitle" hidden>
+      <div class="pg-head">
+        <div><h1 class="h1" id="tkTitle">Tasks</h1><p class="muted" id="tkSub"></p></div>
+        <button type="button" class="btn btn-brand" id="insertBtn"><span aria-hidden="true">+</span> Insert task</button>
+      </div>
+      <div class="toolbar">
+        <input class="inp sm grow" id="tkSearch" placeholder="Filter tasks" aria-label="Filter tasks by text">
+        <select class="select sm" id="fStatus" aria-label="Status"><option value="">All status</option><option value="todo">To do</option><option value="done">Done</option></select>
+        <select class="select sm" id="fCatSel" aria-label="Category"><option value="">All categories</option><option value="work">Work</option><option value="study">Study</option><option value="personal">Personal</option><option value="health">Health</option></select>
+        <select class="select sm" id="fPriSel" aria-label="Priority"><option value="">All priorities</option><option value="1">High</option><option value="2">Medium</option><option value="3">Low</option></select>
+      </div>
+      <div class="table">
+        <form class="quick" id="composer" autocomplete="off">
+          <span class="plus" aria-hidden="true">+</span>
+          <input id="nt" maxlength="200" placeholder="Quick add a task (!1 = High)" aria-label="Quick add a task" enterkeyhint="done">
+          <button type="button" class="btn btn-ghost xs" id="detailsBtn">Details</button>
+        </form>
+        <div class="thead" aria-hidden="true"><span></span><span>Task</span><span>Category</span><span>Priority</span><span>Time</span><span>Est.</span></div>
+        <ul class="list rows" id="todo"></ul>
+        <div class="empty" id="empty" hidden>
+          <b>No tasks for this day</b>
+          <span class="muted">Add one with quick add above, or press N.</span>
+          <button type="button" class="btn btn-ghost sm" id="sample" hidden>Load a sample day</button>
+        </div>
+        <div class="tfoot"><span id="tkFoot"></span><button type="button" class="btn btn-ghost xs" id="refill" hidden></button></div>
+      </div>
+    </section>
+
+    <!-- WEEK -->
+    <section class="page" data-page="week" aria-labelledby="wkTitle" hidden>
+      <div class="pg-head">
+        <div><h1 class="h1" id="wkTitle">Week</h1><p class="muted" id="wkSub"></p></div>
+        <div class="btn-group"><button type="button" class="btn btn-ghost sm" id="prevWeek" aria-label="Previous week">‹</button><button type="button" class="btn btn-ghost sm" id="thisWeek">This week</button><button type="button" class="btn btn-ghost sm" id="nextWeek" aria-label="Next week">›</button></div>
+      </div>
+      <div class="org" id="wkOrg" aria-label="This week, one compartment per day"></div>
+      <div class="week" id="weekGrid"></div>
+    </section>
+
+    <!-- ROUTINES -->
+    <section class="page" data-page="routines" aria-labelledby="rtTitle" hidden>
+      <div class="pg-head">
+        <div><h1 class="h1" id="rtTitle">Routines</h1><p class="muted">Repeating tasks. Dose adds a copy to each matching day, 7 days ahead.</p></div>
+        <button type="button" class="btn btn-brand" id="newRoutine"><span aria-hidden="true">+</span> New routine</button>
+      </div>
+      <div class="card" id="rtList"></div>
+    </section>
+
+    <!-- INSIGHTS -->
+    <section class="page" data-page="insights" aria-labelledby="inTitle" hidden>
+      <div class="pg-head"><div><h1 class="h1" id="inTitle">Insights</h1><p class="muted">Your last 30 days.</p></div></div>
+      <div class="ins" id="insights"></div>
+    </section>
+
+    <!-- SETTINGS -->
+    <section class="page" data-page="settings" aria-labelledby="stTitle" hidden>
+      <div class="set-wrap">
+        <nav class="subnav" aria-label="Settings sections">
+          <p class="subnav-h">Settings</p>
+          <p class="subnav-l">Configuration</p>
+          <a href="#settings" data-sec="general" class="on">General</a>
+          <a href="#settings" data-sec="appearance">Appearance</a>
+          <p class="subnav-l">Account</p>
+          <a href="#settings" data-sec="data">Data</a>
+          <a href="#settings" data-sec="account">Account</a>
+        </nav>
+        <div class="set-body">
+          <h1 class="h1" id="stTitle">Settings</h1>
+          <p class="muted">Saved on this device.</p>
+          <section class="set-sec" id="set-general">
+            <h2 class="h2">General</h2>
+            <div class="card form">
+              <div class="frow2"><div><b>Default priority</b><small>Used for new tasks.</small></div><select class="select" id="sPri"><option value="1">High</option><option value="2">Medium</option><option value="3">Low</option></select></div>
+              <div class="frow2"><div><b>Default category</b><small>Pre-filled when you log a task.</small></div><select class="select" id="sCat"><option value="">None</option><option value="work">Work</option><option value="study">Study</option><option value="personal">Personal</option><option value="health">Health</option></select></div>
+              <div class="frow2"><div><b>Week starts on</b><small>For the Week page.</small></div><select class="select" id="sWeek"><option value="1">Monday</option><option value="0">Sunday</option></select></div>
+              <div class="frow2"><div><b>Vibrate on done</b><small>On phones that support it.</small></div><label class="switch"><input type="checkbox" id="sVib"><span></span></label></div>
+            </div>
+          </section>
+          <section class="set-sec" id="set-appearance">
+            <h2 class="h2">Appearance</h2>
+            <div class="card form">
+              <div class="frow2"><div><b>Theme</b><small>System follows your device.</small></div><select class="select" id="sTheme"><option value="dark">Dark</option><option value="system">System</option><option value="light">Light</option></select></div>
+              <div class="frow2"><div><b>Today visual</b><small>A different one each weekday, or always the same.</small></div><select class="select" id="sVis"><option value="auto">Change every day</option><option value="capsule">Always capsule</option><option value="hourglass">Always hourglass</option><option value="gauge">Always pressure gauge</option><option value="blocks">Always task blocks</option><option value="rings">Always rings</option></select></div>
+              <div class="frow2"><div><b>Density</b><small>Compact fits more rows on screen.</small></div><select class="select" id="sDensity"><option value="comfortable">Comfortable</option><option value="compact">Compact</option></select></div>
+            </div>
+          </section>
+          <section class="set-sec" id="set-data">
+            <h2 class="h2">Data</h2>
+            <div class="card form">
+              <div class="frow2"><div><b>Export everything</b><small>All tasks and routines as a JSON file.</small></div><button type="button" class="btn btn-ghost" id="exportBtn">Download JSON</button></div>
+              <div class="frow2"><div><b>Copy day summary</b><small>Plain text, ready to paste in chat or email.</small></div><button type="button" class="btn btn-ghost" id="copySum2">Copy</button></div>
+              <div class="frow2" id="clearRow" hidden><div><b>Clear demo data</b><small>Removes every task saved in this browser.</small></div><button type="button" class="btn btn-danger" id="clearDemo">Clear</button></div>
+            </div>
+          </section>
+          <section class="set-sec" id="set-account">
+            <h2 class="h2">Account</h2>
+            <div class="card form">
+              <div class="frow2"><div><b>Signed in as</b><small>Your username and email.</small></div><div class="right"><code id="sEmail">Demo mode</code></div></div>
+              <form class="frow2" id="phoneRow" hidden novalidate><div><b><label for="sPhone">Phone</label></b><small>Optional, for contact only. Dose never sends SMS.</small></div><div class="phone-edit"><input class="inp" id="sPhone" type="tel" maxlength="20" autocomplete="tel" inputmode="tel" placeholder="+91 98765 43210"><button type="submit" class="btn btn-ghost" id="sPhoneSave">Save</button></div></form>
+              <div class="frow2"><div><b>Sign out</b><small>On this device only.</small></div><button type="button" class="btn btn-ghost" id="signOut2">Sign out</button></div>
+            </div>
+          </section>
+        </div>
+      </div>
+    </section>
+
+    <!-- HELP (user manual with screenshots and clips) -->
+    <section class="page" data-page="help" aria-labelledby="hpTitle" hidden>
+      <div class="set-wrap">
+        <nav class="subnav" id="hpNav" aria-label="Help sections">
+          <p class="subnav-h">Help</p>
+          <p class="subnav-l">Basics</p>
+          <a href="#help" data-hp="start" class="on">Getting started</a>
+          <a href="#help" data-hp="screen">The screen</a>
+          <a href="#help" data-hp="log">Log a task</a>
+          <a href="#help" data-hp="finish">Finish tasks</a>
+          <p class="subnav-l">Going further</p>
+          <a href="#help" data-hp="plan">Plan the week</a>
+          <a href="#help" data-hp="today">Today and its visuals</a>
+          <a href="#help" data-hp="progress">XP and streaks</a>
+          <a href="#help" data-hp="keys">Search and shortcuts</a>
+          <p class="subnav-l">Account</p>
+          <a href="#help" data-hp="account">Sync and sign-in</a>
+        </nav>
+        <div class="set-body hp">
+          <h1 class="h1" id="hpTitle">How to use Dose</h1>
+          <p class="muted">Plan each day, strike tasks off, and watch what's left count down.</p>
+
+          <section class="set-sec" id="hp-start">
+            <h2 class="h2">Getting started</h2>
+            <p>Dose keeps one list per day. Your tasks are saved to your account, so the same list shows on your phone and your laptop.</p>
+            <ol>
+              <li><b>New here?</b> On the sign-in page, press <b>Create an account</b>. Choose a username, enter your email and a password (at least 8 characters), and the <b>invite code</b> the admin gave you.</li>
+              <li>We email you a code. Type it in to confirm your email, and you're in.</li>
+              <li>Next time, sign in with your <b>email</b> and password, or press <b>Email me a sign-in code</b> to sign in with a code instead, with no password needed.</li>
+              <li>Put Dose on your phone's home screen so it opens like an app:
+                <ul>
+                  <li><b>Android (Chrome):</b> ⋮ menu → <b>Add to Home screen</b> → <b>Install</b>.</li>
+                  <li><b>iPhone (Safari):</b> Share button → <b>Add to Home Screen</b>.</li>
+                </ul>
+              </li>
+            </ol>
+            <figure class="hp-fig phone"><img data-src="help/today-phone.webp" alt="Dose on a phone: the Today screen with the number of tasks left, the day's visual, the next task and the list" width="390" height="844"><figcaption>Dose on a phone. The tab bar at the bottom has Today, Tasks, + (log a task), Week and More.</figcaption></figure>
+          </section>
+
+          <section class="set-sec" id="hp-screen">
+            <h2 class="h2">The screen</h2>
+            <figure class="hp-fig"><img data-src="help/today-desktop.webp" alt="The Today page on a laptop with the top bar, sidebar, tasks left, the day's visual and the task list" width="1280" height="800"><figcaption>The Today page on a laptop.</figcaption></figure>
+            <div class="hp-table">
+              <div><b>‹ date ›</b><span>The day you're looking at. Use the arrows, or tap the date to pick any day.</span></div>
+              <div><b>+ Log task</b><span>Adds a task. On a phone, use the round + in the bottom bar.</span></div>
+              <div><b>Search</b><span>Finds any task or command.</span></div>
+              <div><b>Sync dot</b><span><i class="hp-dot ok"></i> green: saved. <i class="hp-dot busy"></i> amber: saving. <i class="hp-dot err"></i> red: not saved, check your internet.</span></div>
+              <div><b>Avatar</b><span>Theme (Dark, System, Light) and Sign out.</span></div>
+              <div><b>Sidebar</b><span>The pages. It widens when you point at it. On a phone, the extra pages are under <b>More</b>.</span></div>
+            </div>
+          </section>
+
+          <section class="set-sec" id="hp-log">
+            <h2 class="h2">Log a task</h2>
+            <p>A task needs only a title. Press <b>+ Log task</b> (or <kbd>N</kbd>), type it, choose the priority, and press <kbd>Enter</kbd>.</p>
+            <figure class="hp-fig"><video data-src="help/log-task.mp4" data-poster="help/log-task.webp" muted loop playsinline width="1280" height="800" aria-label="Clip: logging a task with the task window"></video><figcaption>Typing <code>!1</code>, <code>!2</code> or <code>!3</code> at the end of the title sets High, Medium or Low for you.</figcaption></figure>
+            <p><b>More options</b> opens the extra fields: notes, due time, category, time estimate and repeat. All of them are optional.</p>
+            <figure class="hp-fig narrow"><img data-src="help/more-options.webp" alt="The task window with More options open, showing Notes, Due time, Category, Estimate and Repeat" width="760" height="760"><figcaption>The task window with More options open.</figcaption></figure>
+            <p>Faster still: on the <b>Tasks</b> page, type in the quick-add row at the top of the table and press <kbd>Enter</kbd>.</p>
+          </section>
+
+          <section class="set-sec" id="hp-finish">
+            <h2 class="h2">Finish tasks</h2>
+            <p>Tick the circle to finish a task. It gets struck through and you earn XP. The percentage of the day that's <b>left</b> counts down: with 4 tasks it goes 100%, 75%, 50%, 25%, and at 0% the day is <b>Delivered</b>. You'll see it at the bottom of the Tasks table and in the big number on <b>Today</b>. Finish the last task and a <b>Day delivered</b> window pops up with your XP.</p>
+            <figure class="hp-fig"><video data-src="help/finish.mp4" data-poster="help/finish.webp" muted loop playsinline width="1280" height="800" aria-label="Clip: ticking tasks off and the percentage going down"></video><figcaption>Watch the footer: 71% left, then 57%, then 43%.</figcaption></figure>
+            <p>On a phone, <b>swipe a task right</b> to finish it and <b>left</b> to delete it. After a delete, press <b>Undo</b> in the message at the bottom to bring it back.</p>
+            <figure class="hp-fig phone"><video data-src="help/swipe-phone.mp4" data-poster="help/swipe-phone.webp" muted loop playsinline width="390" height="844" aria-label="Clip: swiping tasks right to finish and left to delete on a phone"></video><figcaption>Swipe right to finish, swipe left to delete.</figcaption></figure>
+            <p>Tap or click a task to edit it, move it to another day, or delete it. Tasks you didn't finish stay on their day; a banner offers <b>Bring to today</b> to move them all at once.</p>
+          </section>
+
+          <section class="set-sec" id="hp-plan">
+            <h2 class="h2">Plan the week</h2>
+            <p>The <b>Week</b> page starts with a pill organiser: one box per day that fills up as you finish that day's tasks, with the lid flipped open once the day is done. Tap a box to open that day. Below it, the seven days are listed side by side; tap a day's header to open it, or a task to edit it.</p>
+            <figure class="hp-fig"><img data-src="help/week.webp" alt="The Week page with the pill organiser on top and seven day columns below" width="1280" height="800"><figcaption>The Week page.</figcaption></figure>
+            <p><b>Repeating tasks:</b> in the task window, open More options and pick <b>Repeat</b>: every day, every weekday or every week. Dose adds a copy of the task to each matching day, 7 days ahead, and keeps going. Repeating tasks show a ↻ mark.</p>
+            <figure class="hp-fig"><img data-src="help/routines.webp" alt="The Routines page listing repeating tasks with their next date and a Stop button" width="1280" height="800"><figcaption>The Routines page lists every repeating task. <b>Stop repeating</b> removes the future copies and keeps the ones you already finished.</figcaption></figure>
+          </section>
+
+          <section class="set-sec" id="hp-today">
+            <h2 class="h2">Today and its visuals</h2>
+            <p><b>Today</b> is the home screen. The big number is how many tasks are <b>left</b>. Below it, the green bar has one piece per task and shrinks as you finish. <b>Next up</b> is the task to do now: the highest priority, then the earliest due time. Tap a category chip to see only those tasks, and type in the box at the bottom to add one fast.</p>
+            <p>Next to the number sits a small picture of your day. It changes with the weekday, and every one of them shows the same thing: how much of today is left.</p>
+            <figure class="hp-fig"><img data-src="help/today-visuals.webp" alt="The five Today visuals side by side: capsule, hourglass, pressure gauge, task blocks and rings" width="1280" height="320"><figcaption>Capsule, hourglass, pressure gauge, task blocks, rings.</figcaption></figure>
+            <div class="hp-table">
+              <div><b>Monday</b><span>Capsule: the green level drops as you finish.</span></div>
+              <div><b>Tuesday</b><span>Hourglass: one pill per task falls to the bottom when you tick it.</span></div>
+              <div><b>Wednesday</b><span>Pressure gauge: the needle falls from the red towards the green.</span></div>
+              <div><b>Thursday</b><span>Task blocks: taller blocks are higher priority; finished ones flatten.</span></div>
+              <div><b>Friday</b><span>Rings: outer is all tasks, middle is High tasks, inner is planned time.</span></div>
+              <div><b>Weekend</b><span>Capsule again, to keep it calm.</span></div>
+            </div>
+            <p>Want the same one every day? Go to <b>Settings → Appearance → Today visual</b> and pick it. The picture only moves when you tick a task, and stays still if your phone is set to reduce motion.</p>
+          </section>
+
+          <section class="set-sec" id="hp-progress">
+            <h2 class="h2">XP and streaks</h2>
+            <div class="hp-table xp">
+              <div><b>High task</b><span>+30 XP</span></div>
+              <div><b>Medium task</b><span>+20 XP</span></div>
+              <div><b>Low task</b><span>+10 XP</span></div>
+              <div><b>Whole day done</b><span>+50 XP bonus</span></div>
+            </div>
+            <p>Every 250 XP is a new level. Your <b>streak</b> is the number of days in a row where you finished every task. Un-ticking or deleting a finished task takes its XP back.</p>
+            <figure class="hp-fig"><img data-src="help/insights.webp" alt="The Insights page with 30-day completion, streak, category and priority breakdowns" width="1280" height="800"><figcaption>The Insights page looks back over 30 days.</figcaption></figure>
+          </section>
+
+          <section class="set-sec" id="hp-keys">
+            <h2 class="h2">Search and shortcuts</h2>
+            <p>Search finds any task by its title and runs commands like <i>Go to today</i>. Use the arrow keys and <kbd>Enter</kbd> to pick.</p>
+            <figure class="hp-fig narrow"><img data-src="help/search.webp" alt="The search window listing matching tasks and commands" width="760" height="520"><figcaption>Search, opened with <kbd>Ctrl</kbd> <kbd>K</kbd>.</figcaption></figure>
+            <div class="hp-table keys">
+              <div><b><kbd>N</kbd></b><span>Log a task</span></div>
+              <div><b><kbd>Ctrl</kbd> <kbd>K</kbd> or <kbd>/</kbd></b><span>Search</span></div>
+              <div><b><kbd>←</kbd> <kbd>→</kbd></b><span>Previous or next day</span></div>
+              <div><b><kbd>T</kbd></b><span>Today</span></div>
+              <div><b><kbd>?</kbd></b><span>This help page</span></div>
+              <div><b><kbd>Esc</kbd></b><span>Close any window</span></div>
+            </div>
+          </section>
+
+          <section class="set-sec" id="hp-account">
+            <h2 class="h2">Sync and sign-in</h2>
+            <ul>
+              <li><b>Your list is private.</b> Each login has its own tasks, XP and streak. Nobody else signed in to Dose can see them.</li>
+              <li><b>Changes sync in a few seconds.</b> Finish a task on your phone and it's struck through on your laptop too. If a page looks out of date, refresh it.</li>
+              <li><b>Opens fast, even on a weak signal.</b> Dose keeps a copy of your tasks on the device, so Today shows straight away and updates once it connects. Signing out removes that copy.</li>
+              <li><b>Settings stay on each device.</b> Theme, density, the Today visual and defaults are saved in this browser only.</li>
+              <li><b>Signing in:</b> use your email and password, or <b>Email me a sign-in code</b> on the sign-in page. Your username shows in the top-right menu.</li>
+              <li><b>Phone number:</b> optional, for contact only. Add or change it in Settings → Account. Dose never sends SMS.</li>
+              <li><b>Forgot your password?</b> On the sign-in page, press <b>Forgot password?</b>, enter your email, and we'll email you a code. Type the code and your new password, and you're signed in. Your tasks stay safe.</li>
+              <li><b>No code arriving?</b> Wait a minute and check your spam folder. You can ask for a new code after 60 seconds; only the newest code works.</li>
+              <li><b>Something looks broken after an update?</b> Press <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>R</kbd> on a laptop, or close the app fully and reopen it on a phone.</li>
+              <li><b>Keep a copy:</b> Settings → Data → <b>Download JSON</b> saves all your tasks to a file.</li>
+            </ul>
+          </section>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <nav class="tabbar" aria-label="Main">
+    <a href="#overview" data-tab="overview"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>Today</a>
+    <a href="#tasks" data-tab="tasks"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M9 10v10"/></svg>Tasks</a>
+    <button type="button" class="tab-add" id="fab" aria-label="Log a new task">+</button>
+    <a href="#week" data-tab="week"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M9 3v4M15 3v4"/></svg>Week</a>
+    <button type="button" id="moreBtn" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/></svg>More</button>
+  </nav>
+  <div class="sheet" id="moreSheet" hidden>
+    <a href="#routines">Routines</a>
+    <a href="#insights">Insights</a>
+    <a href="#settings">Settings</a>
+    <a href="#help">Help</a>
+  </div>
+</div>
+
+<!-- ================= LOG / EDIT TASK (minimal; extras behind "More options") ================= -->
+<dialog class="dlg mini" id="logDlg" aria-labelledby="dlgT">
+  <form class="dlg-card" id="logForm" novalidate>
+    <header class="dlg-head">
+      <div><h2 id="dlgT">New task</h2><p id="dlgS" hidden></p></div>
+      <button type="button" class="icon-btn" id="dlgX" aria-label="Close">✕</button>
+    </header>
+    <div class="dlg-body">
+      <div class="qa">
+        <input class="qa-title" id="fTitle" maxlength="200" placeholder="What needs to get done?" autocomplete="off" enterkeyhint="done" aria-label="Task title">
+        <div class="qa-row">
+          <input class="inp sm qa-date" id="fDay" type="date" aria-label="Date">
+          <div class="segp" role="radiogroup" aria-label="Priority">
+            <button type="button" role="radio" data-p="1" aria-checked="false">High</button>
+            <button type="button" role="radio" data-p="2" aria-checked="true">Medium</button>
+            <button type="button" role="radio" data-p="3" aria-checked="false">Low</button>
+          </div>
+          <select id="fPri" hidden><option value="1">High</option><option value="2">Medium</option><option value="3">Low</option></select>
+          <button type="button" class="more-link" id="moreOpts" aria-expanded="false">More options <span aria-hidden="true">▾</span></button>
+        </div>
+        <small class="qa-hint" id="fTitleHelp">Press Enter to save. Tip: end with !1 for High.</small>
+      </div>
+      <div class="extras" id="extras">
+        <div class="frow"><label for="fDesc">Notes</label><div><textarea class="inp" id="fDesc" maxlength="2000" placeholder="Optional"></textarea></div></div>
+        <div class="frow"><label for="fTime">Time</label><div><input class="inp" id="fTime" type="time"></div></div>
+        <div class="frow"><label for="fCat">Category</label><div><select class="select" id="fCat"><option value="">None</option><option value="work">Work</option><option value="study">Study</option><option value="personal">Personal</option><option value="health">Health</option></select></div></div>
+        <div class="frow"><label for="fEst">Estimate</label><div><select class="select" id="fEst"><option value="">Not set</option><option value="15">15 min</option><option value="30">30 min</option><option value="45">45 min</option><option value="60">1 hour</option><option value="90">1 h 30 min</option><option value="120">2 hours</option><option value="180">3 hours</option><option value="240">4 hours</option></select></div></div>
+        <div class="frow"><label for="fRep">Repeat</label><div>
+          <div id="repPick"><select class="select" id="fRep"><option value="">Does not repeat</option><option value="daily">Every day</option><option value="weekdays">Every weekday (Mon to Fri)</option><option value="weekly" id="optWeekly">Every week</option></select></div>
+          <div id="repOn" class="rep-on" hidden><p id="repState"></p><button type="button" class="btn btn-ghost sm" id="stopRep">Stop repeating</button></div>
+        </div></div>
+      </div>
+    </div>
+    <footer class="dlg-foot">
+      <div class="f-left">
+        <label class="again" id="againWrap"><input type="checkbox" id="fAgain"> Add another</label>
+        <button type="button" class="btn btn-danger sm" id="fDel" hidden>Delete</button>
+      </div>
+      <div class="f-right">
+        <button type="button" class="btn btn-ghost" id="fCancel">Cancel</button>
+        <button type="submit" class="btn btn-brand" id="fSave">Add task</button>
+      </div>
+    </footer>
+  </form>
+</dialog>
+
+<!-- ================= COMMAND PALETTE ================= -->
+<dialog class="cmdk" id="cmdk" aria-label="Search">
+  <div class="cmdk-in">
+    <div class="cmdk-search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input id="cmdQ" placeholder="Search tasks or type a command…" autocomplete="off" aria-label="Search" aria-controls="cmdList"><kbd>Esc</kbd></div>
+    <ul class="cmdk-list" id="cmdList" role="listbox"></ul>
+  </div>
+</dialog>
+
+<dialog class="done-dlg" id="doneDlg" aria-labelledby="ddT">
+  <div class="dd-art"><img id="ddImg" alt="" width="260" height="260" decoding="async"></div>
+  <h2 id="ddT">Day delivered</h2>
+  <p id="ddSub"></p>
+  <div class="dd-chips"><span class="dd-xp" id="ddXp"></span><span class="dd-lvl" id="ddLvl"></span></div>
+  <button type="button" class="btn btn-brand btn-lg" id="ddNext">Plan tomorrow</button>
+  <button type="button" class="btn btn-ghost btn-lg" id="ddClose">Close</button>
+</dialog>
+
+<div class="toast" id="toast" role="status" aria-live="polite"><span id="toastT"></span><b class="xp-chip" id="toastXp" hidden></b><button type="button" id="toastU">Undo</button></div>
+<div class="boot" id="boot"><img src="icons/icon.svg" alt="" width="44" height="44"></div>
+
+<script type="module" src="app.js"></script>
+</body>
+</html>
