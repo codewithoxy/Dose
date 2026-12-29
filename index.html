@@ -347,6 +347,7 @@ try { const c = window.DOSE_CONFIG || {}; if (c.supabaseUrl && !String(c.supabas
         <div class="set-body hp">
           <h1 class="h1" id="hpTitle">How to use Dose</h1>
           <p class="muted">Plan each day, strike tasks off, and watch what's left count down.</p>
+          <button type="button" class="btn btn-brand" id="tourAgain">Take the quick tour</button>
 
           <section class="set-sec" id="hp-start">
             <h2 class="h2">Getting started</h2>
@@ -580,6 +581,30 @@ try { const c = window.DOSE_CONFIG || {}; if (c.supabaseUrl && !String(c.supabas
   </form>
   <button type="button" class="btn btn-ghost btn-lg" id="svLater">Not now</button>
 </dialog>
+
+<!-- one-time invite for people who used Dose before the tour existed -->
+<dialog class="done-dlg save-dlg" id="invDlg" aria-labelledby="ivT">
+  <span class="sv-ic" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m15.5 8.5-2 5-5 2 2-5z"/></svg></span>
+  <h2 id="ivT">Seen everything Dose can do?</h2>
+  <p>Take a 30-second tour: swipe to delete, one task on several days, repeats, and your week at a glance.</p>
+  <button type="button" class="btn btn-brand btn-lg" id="ivGo">Show me</button>
+  <button type="button" class="btn btn-ghost btn-lg" id="ivNo">No thanks</button>
+</dialog>
+
+<!-- first-time tour: a spotlight on one real control at a time -->
+<div class="tour" id="tour" hidden>
+  <div class="tr-block" id="trBlock" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+  <div class="tr-hole" id="trHole" aria-hidden="true"></div>
+  <div class="tr-card" id="trCard" role="dialog" aria-labelledby="trT" aria-describedby="trP">
+    <h2 id="trT"></h2>
+    <p id="trP"></p>
+    <div class="tr-foot">
+      <button type="button" class="link" id="trSkip">Skip tour</button>
+      <span class="tr-n" id="trN"></span>
+      <button type="button" class="btn btn-brand" id="trNext">Next</button>
+    </div>
+  </div>
+</div>
 
 <div class="toast" id="toast" role="status" aria-live="polite"><span id="toastT"></span><b class="xp-chip" id="toastXp" hidden></b><button type="button" id="toastU">Undo</button></div>
 <div class="boot" id="boot" role="status" aria-label="Loading"><span class="ld lg" aria-hidden="true"><i></i><i></i><i></i><i></i></span><p class="boot-t">Loading your day</p></div>

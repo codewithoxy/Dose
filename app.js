@@ -127,11 +127,12 @@ function toggle(id, { quiet = false } = {}) {
   hold(700);
   lastChanged = id; stats(); lastChanged = null;
   if (done && dayStats(t.day).left === 1) { const i = new Image(); i.src = MEDIA.done; } // fetch the celebration before the last tick
+  if (done) tourDid("done", id);
   if (!done || quiet) return;
   const lvAfter = levelOf(totalXp());
   const gain = XPP[t.priority] + (!wasComplete && complete(t.day) ? BONUS : 0);
   if (lvAfter > lvBefore) toast(`Level up. You're LVL ${lvAfter} now.`, { xp: `+${gain} XP` });
-  else if (!wasComplete && complete(t.day)) celebrate(t.day, gain);
+  else if (!wasComplete && complete(t.day) && !tour) celebrate(t.day, gain);
   else toast(`Done: ${short(t.title, 34)}`, { xp: `+${gain} XP` });
 }
 function hold(ms) { holdUntil = Date.now() + ms; clearTimeout(holdTimer); holdTimer = setTimeout(glide, ms + 10); }
@@ -495,7 +496,7 @@ $("#tdQa").addEventListener("submit", (e) => {
   e.preventDefault();
   const raw = $("#tdQaIn").value.trim(); if (!raw) return;
   const [title, p] = parsePri(raw, settings.defPri || 2);
-  addTask(title, "", p, sel, { category: tdCat || settings.defCat || null }); render();
+  const t = addTask(title, "", p, sel, { category: tdCat || settings.defCat || null }); render(); tourDid("add", t.id);
   toast(`Added: ${short(title, 30)}`, { xp: `${PRI[p]} · +${XPP[p]}` });
   $("#tdQaIn").value = "";
 });
@@ -1153,7 +1154,7 @@ async function startCloud(user) {
   syncing = !tasks.size;   // nothing saved on this device yet: show the loader until the first fetch lands
   route();
   try { await moveGuestTasks(); await reload(); } finally { if (syncing) { syncing = false; render(); } }
-  subscribe();
+  subscribe(); maybeTour(user);
 }
 
 // ---------- guest: use Dose first, add an email later ----------
@@ -1168,7 +1169,116 @@ function startGuest(focus) {
   setSync("demo"); $("#sync").title = "Saved on this device only";
   route(); runRoutines(); idleMedia(); nudgeSoon();
   if (focus && page === "overview") $("#tdQaIn").focus();   // straight to typing, like a notes app
+  maybeTour(null);
 }
+// ---------- first-time tour ----------
+// Learning by doing: add a real task, tick it, then three short pointers. To change the tour, edit STEPS.
+//   at    the control to light up (first visible match)     live  the control works during this step
+//   on    the action that moves the tour on by itself       skip  leave this step out when it returns true
+const touch = matchMedia("(pointer: coarse)"), seen = (el) => el && el.getClientRects().length;
+const STEPS = [
+  { at: () => ["#tdQaIn"], live: true, on: "add",
+    t: () => (tour.replay ? "Add a task here" : "Welcome. Add your first task"),
+    p: () => `Type anything you need to do today and press ${touch.matches ? "Done" : "Enter"}.${tasks.size ? "" : " Or let Dose add one for you."}`,
+    btn: () => (tasks.size ? "Next" : "Add an example") },
+  { at: () => [`.today .task[data-id="${tour.id}"] .row`], live: true, on: "done", skip: () => !tour.id,
+    t: () => (touch.matches ? "Finished it? Tap the box" : "Finished it? Click the box"),
+    p: () => tour.replay ? (touch.matches ? "Tap a task's name to edit it. Swipe right to finish it, or left to delete it." : "Click a task's name to edit or delete it.") : (touch.matches ? "Try it now. Later, tap a task's name to edit it, or swipe left to delete it." : "Try it now. Later, click a task's name to edit or delete it.") },
+  { at: () => [".daypick"], t: () => "Each day has its own list", p: () => `Use the arrows for yesterday and tomorrow, or ${touch.matches ? "tap" : "click"} the date to jump to any day.` },
+  { at: () => ["#fab", "#logBtn"], t: () => "Want a time, category or repeat?", p: () => "This opens the full form. You can also add one task to several days at once." },
+  { at: () => [".tabbar", "#rail"], t: () => (seen($(".tabbar")) ? "The rest is down here" : "The rest is in this menu"),
+    p: () => (seen($(".tabbar")) ? "Tasks is your full list, Week shows seven days, and More has routines, insights and Help, where you can replay this tour." : "Tasks, Week, Routines and Insights are at the top. Help is at the bottom, and you can replay this tour from there."), btn: () => "Start using Dose" },
+];
+const T_GUEST = "dose.tour.guest";
+let tour = null;
+function startTour(replay = false) {
+  if (tour) return;
+  if (page !== "overview") { history.replaceState(null, "", "#overview"); route(); }
+  tdCat = ""; sel = today(); render();
+  tour = { i: -1, replay, id: byPriority(dayTasks(sel).filter((t) => !t.done))[0]?.id || null, raf: 0, last: "" };
+  document.documentElement.classList.add("touring"); $("#tour").hidden = false;
+  tourNext(); tourFrame();
+}
+function tourNext() {
+  if (!tour) return;
+  clearTimeout(tour.wait); tour.wait = 0;
+  do tour.i++; while (STEPS[tour.i]?.skip?.());
+  const s = STEPS[tour.i]; if (!s) return endTour();
+  $("#trT").textContent = s.t(); $("#trP").textContent = s.p(); $("#trNext").textContent = s.btn ? s.btn() : "Next";
+  $("#trN").textContent = `${tour.i + 1} of ${STEPS.length}`; $("#trHole").classList.toggle("shut", !s.live);
+  $("#trNext").className = "btn " + (s.on === "done" ? "btn-ghost" : "btn-brand");   // when there's something to try, let that stand out
+  $("#trSkip").hidden = tour.i === STEPS.length - 1;
+  const c = $("#trCard"); c.classList.remove("in"); void c.offsetWidth; c.classList.add("in");
+  if (s.on === "add") { if (!touch.matches) $("#tdQaIn").focus({ preventScroll: true }); }
+  else { document.activeElement?.blur(); $("#trNext").focus({ preventScroll: true }); }
+  tourTarget()?.scrollIntoView({ block: "center" });
+}
+const tourTarget = () => { for (const q of STEPS[tour.i].at()) { const el = [...document.querySelectorAll(q)].find(seen); if (el) return el; } return null; };
+// Follows the control every frame, so the spotlight stays right when the keyboard opens, the list moves or the phone turns.
+function tourFrame() {
+  if (!tour) return;
+  tour.raf = requestAnimationFrame(tourFrame);
+  const el = tourTarget(), v = window.visualViewport, W = innerWidth, H = innerHeight, vt = v ? v.offsetTop : 0, vh = v ? v.height : H;
+  const r = el ? el.getBoundingClientRect() : { left: W / 2, top: vh / 3, width: 0, height: 0 }, pd = 5;
+  const x = Math.max(3, r.left - pd), y = Math.max(3, r.top - pd), w = Math.min(W - 3, r.left + r.width + pd) - x, h = Math.min(H - 3, r.top + r.height + pd) - y;
+  const c = $("#trCard"), cw = c.offsetWidth, ch = c.offsetHeight, key = [x, y, w, h, cw, ch, vt, vh, W].map(Math.round).join();
+  if (key === tour.last) return; tour.last = key;
+  const put = (e, l, t, ww, hh) => { e.style.left = l + "px"; e.style.top = t + "px"; if (ww != null) { e.style.width = Math.max(0, ww) + "px"; e.style.height = Math.max(0, hh) + "px"; } };
+  put($("#trHole"), x, y, w, h);
+  const [a, b, d, e] = $("#trBlock").children; put(a, 0, 0, W, y); put(b, 0, y + h, W, H - y - h); put(d, 0, y, x, h); put(e, x + w, y, W - x - w, h);
+  const side = h > vh * .5, gap = 16;                                         // a tall control (the laptop menu): card goes beside it
+  const cx = side ? x + w + gap : x + w / 2 - cw / 2, below = y + h / 2 < vt + vh / 2;
+  const cy = side ? vt + vh / 2 - ch / 2 : below ? y + h + gap : y - ch - gap;
+  put(c, Math.min(Math.max(12, cx), W - cw - 12), Math.min(Math.max(vt + 8, cy), vt + vh - ch - 8));
+}
+function tourDid(what, id) {   // called when a task is added or ticked
+  if (!tour || tour.wait || STEPS[tour.i].on !== what) return;
+  if (what === "add") tour.id = id;
+  // leave a moment to enjoy the tick; and someone already typing their next task doesn't need the tour
+  tour.wait = setTimeout(() => (what === "add" && $("#tdQaIn").value ? endTour() : tourNext()), what === "done" ? 1000 : 500);
+}
+function endTour() {
+  if (!tour) return;
+  cancelAnimationFrame(tour.raf); clearTimeout(tour.wait); tour = null;
+  $("#tour").hidden = true; document.documentElement.classList.remove("touring"); $("#toast").classList.remove("on");
+  if (!$("#app").hidden) markTour();
+  render(); nudgeSoon();
+}
+// "Seen" is kept with the account, so a second device doesn't show the tour again.
+function markTour() {
+  try { localStorage.setItem(uid ? "dose.tour." + uid : T_GUEST, "1"); } catch (e) {}
+  if (uid && sb) sb.auth.updateUser({ data: { tour_seen: true } }).catch(() => {});
+}
+function maybeTour(user) {   // only for someone new: never seen it, and nothing in their list yet
+  let g = null, mine = null;
+  try { g = localStorage.getItem(T_GUEST); mine = user && localStorage.getItem("dose.tour." + user.id); if (user) localStorage.removeItem(T_GUEST); } catch (e) { return; }
+  if (user && g && !user.user_metadata?.tour_seen) return markTour();          // took it before signing in
+  if (g || mine || user?.user_metadata?.tour_seen || $("#app").hidden) return;
+  if (tasks.size || routines.size) return void setTimeout(inviteTour, 1500);   // used Dose before the tour existed: ask, don't interrupt
+  if (user && $("#sync").dataset.s === "error" || user && !navigator.onLine) return;   // list didn't load: can't tell if they're new
+  startTour();
+}
+function inviteTour(tries = 0) {   // asked once per account, whatever they answer
+  if ($("#app").hidden || tour) return;
+  if (document.hidden || document.querySelector("dialog[open]") || Date.now() - lastTouch < 3000 || document.activeElement?.value) return void (tries < 40 && setTimeout(inviteTour, 3000, tries + 1));
+  markTour(); $("#invDlg").showModal();
+}
+$("#ivGo").addEventListener("click", () => { $("#invDlg").close(); startTour(true); });
+$("#ivNo").addEventListener("click", () => $("#invDlg").close());
+$("#trNext").addEventListener("click", () => {
+  if (tour?.wait) return;
+  if (tour && STEPS[tour.i].on === "add" && !tasks.size) { const t = addTask("Drink a glass of water", "", 2, sel); render(); return tourDid("add", t.id); }
+  tourNext();
+});
+$("#trSkip").addEventListener("click", endTour);
+$("#tourAgain").addEventListener("click", () => startTour(true));
+addEventListener("hashchange", () => { if (tour && page !== "overview") endTour(); });
+addEventListener("keydown", (e) => {   // Esc leaves the tour; page shortcuts wait until it's over
+  if (!tour) return;
+  if (e.key === "Escape") { e.preventDefault(); endTour(); }
+  e.stopPropagation();
+}, true);
+
 // Reminder to save: at most 3 a day and 3 hours apart, only when there is something to lose,
 // and never while someone is typing, tapping or looking at another window.
 const NUDGE = "dose.nudge.v1", NUDGE_MAX = 3, NUDGE_GAP = 3 * 36e5, NUDGE_IDLE = 4000;
@@ -1181,7 +1291,7 @@ function nudge() {
   const n = s.day === today() ? s.n : 0;
   if (n >= NUDGE_MAX || Date.now() - (s.at || 0) < NUDGE_GAP) return;
   if (!s.at && tasks.size < 3) return;                       // very first time: let them try Dose before asking
-  if (document.querySelector("dialog[open]") || Date.now() - lastTouch < NUDGE_IDLE || document.activeElement?.value) return nudgeSoon();
+  if (tour || document.querySelector("dialog[open]") || Date.now() - lastTouch < NUDGE_IDLE || document.activeElement?.value) return nudgeSoon();
   try { localStorage.setItem(NUDGE, JSON.stringify({ day: today(), n: n + 1, at: Date.now() })); } catch (e) { return; }
   const c = tasks.size;
   $("#svSub").textContent = `Your ${c === 1 ? "task is" : `${c} tasks are`} only in this browser. If its data gets cleared, they can't be recovered. Add your email to save them and see them on any device.`;
@@ -1249,7 +1359,7 @@ function setPending() { try { localStorage.setItem(PENDING, JSON.stringify({ ema
 function clearPending() { try { localStorage.removeItem(PENDING); } catch (e) {} }
 function pending() { try { const p = JSON.parse(localStorage.getItem(PENDING) || "null"); return p && p.email && Date.now() - p.at < 9e5 ? p : null; } catch (e) { return null; } }
 function showAuth() {
-  uid = null; guest = false; if (channel && sb) { sb.removeChannel(channel); channel = null; }
+  endTour(); uid = null; guest = false; if (channel && sb) { sb.removeChannel(channel); channel = null; }
   tasks = new Map(); routines = new Map(); dropCache();
   $("#app").hidden = true; $("#auth").hidden = false; $("#acctMenu").hidden = true;
   requestAnimationFrame(loadTrain);
