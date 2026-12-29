@@ -50,11 +50,13 @@ const norm = (r) => ({ id: r.id, title: r.title, description: r.description || "
 const normR = (r) => ({ ...r, due_time: hm(r.due_time), category: r.category || null, estimate_min: r.estimate_min || null });
 const dbRow = (t) => ({ id: t.id, title: t.title, description: t.description, priority: t.priority, day: t.day, done: t.done, done_at: t.done_at, category: t.category, estimate_min: t.estimate_min, due_time: t.due_time, series_id: t.series_id });
 const localKeys = () => (guest ? [G_TASKS, G_ROUT] : [LS_KEY, LS_ROUT]);
-function saveLocal() { if (!isLocal()) return; const [kt, kr] = localKeys(); try { localStorage.setItem(kt, JSON.stringify([...tasks.values()])); localStorage.setItem(kr, JSON.stringify([...routines.values()])); } catch (e) { toast("This browser is blocking storage, so tasks can't be saved here."); } }
+function saveLocal() { if (!isLocal()) return; const [kt, kr] = localKeys(); try { localStorage.setItem(kt, JSON.stringify(real())); localStorage.setItem(kr, JSON.stringify([...routines.values()])); } catch (e) { toast("This browser is blocking storage, so tasks can't be saved here."); } }
 function loadLocal() { const [kt, kr] = localKeys(); try { for (const t of JSON.parse(localStorage.getItem(kt) || "[]")) if (t && t.id) tasks.set(t.id, norm(t)); for (const r of JSON.parse(localStorage.getItem(kr) || "[]")) if (r && r.id) routines.set(r.id, normR(r)); } catch (e) {} }
 let sbReadyResolve; const sbReady = new Promise((r) => (sbReadyResolve = r)); // writes made while Today shows the saved copy wait for the connection
 let cacheT = 0;
+const real = () => [...tasks.values()].filter((t) => !t.demo);   // everything except practice tasks from the tour
 function write(id, op) {
+  if (tasks.get(id)?.demo) return;
   if (isLocal()) { saveLocal(); nudgeSoon(); return; }
   clearTimeout(cacheT); cacheT = setTimeout(saveCache, 400);
   inflight.set(id, (inflight.get(id) || 0) + 1);
@@ -66,6 +68,7 @@ function write(id, op) {
 }
 function addTask(title, description, priority, day, extra = {}) {
   const t = { id: uuid(), title, description, priority, day, done: false, done_at: null, created_at: new Date().toISOString(), category: null, estimate_min: null, due_time: null, series_id: null, ...extra };
+  if (tour) t.demo = true;
   tasks.set(t.id, t);
   write(t.id, () => sb.from("tasks").insert(dbRow(t)));
   return t;
@@ -77,6 +80,7 @@ function patch(id, ch) {
 }
 function removeTask(id) {
   const t = tasks.get(id); if (!t) return;
+  if (t.demo) { tasks.delete(id); render(); return tourDid("done", id); }
   tasks.delete(id); render();
   write(id, () => sb.from("tasks").delete().eq("id", id));
   toast("Task deleted", { undo: () => {
@@ -1123,6 +1127,7 @@ async function reload(skipRoutines = false) {
     if (re) throw re;
     routines = new Map(rs.map((r) => [r.id, normR(r)]));
     tasks = new Map(rows.map((t) => [t.id, t]));
+    for (const t of old.values()) if (t.demo) tasks.set(t.id, t);
     for (const id of inflight.keys()) { const t = old.get(id); if (t) tasks.set(id, t); else tasks.delete(id); } // unsaved local changes win
     render();
     setSync(navigator.onLine ? "live" : "offline");
@@ -1177,25 +1182,24 @@ function startGuest(focus) {
 //   on    the action that moves the tour on by itself       skip  leave this step out when it returns true
 const touch = matchMedia("(pointer: coarse)"), seen = (el) => el && el.getClientRects().length;
 const STEPS = [
-  { at: () => ["#tdQaIn"], live: true, on: "add",
-    t: () => (tour.replay ? "Add a task here" : "Welcome. Add your first task"),
-    p: () => `Type anything you need to do today and press ${touch.matches ? "Done" : "Enter"}.${tasks.size ? "" : " Or let Dose add one for you."}`,
-    btn: () => (tasks.size ? "Next" : "Add an example") },
-  { at: () => [`.today .task[data-id="${tour.id}"] .row`], live: true, on: "done", skip: () => !tour.id,
+  { at: () => ["#tdQaIn"], live: true, on: "add", t: () => "This is where you add tasks",
+    p: () => `Try typing one and press ${touch.matches ? "Done" : "Enter"}, or just press Next to see an example. It's only practice: nothing here is saved.` },
+  { at: () => [`.today .task[data-id="${tour.id}"] .row`], live: true, on: "done",
     t: () => (touch.matches ? "Finished it? Tap the box" : "Finished it? Click the box"),
-    p: () => tour.replay ? (touch.matches ? "Tap a task's name to edit it. Swipe right to finish it, or left to delete it." : "Click a task's name to edit or delete it.") : (touch.matches ? "Try it now. Later, tap a task's name to edit it, or swipe left to delete it." : "Try it now. Later, click a task's name to edit or delete it.") },
+    p: () => (touch.matches ? "Try it on this practice task. On your own tasks, tap the name to edit, or swipe left to delete." : "Try it on this practice task. On your own tasks, click the name to edit or delete.") },
   { at: () => [".daypick"], t: () => "Each day has its own list", p: () => `Use the arrows for yesterday and tomorrow, or ${touch.matches ? "tap" : "click"} the date to jump to any day.` },
   { at: () => ["#fab", "#logBtn"], t: () => "Want a time, category or repeat?", p: () => "This opens the full form. You can also add one task to several days at once." },
   { at: () => [".tabbar", "#rail"], t: () => (seen($(".tabbar")) ? "The rest is down here" : "The rest is in this menu"),
-    p: () => (seen($(".tabbar")) ? "Tasks is your full list, Week shows seven days, and More has routines, insights and Help, where you can replay this tour." : "Tasks, Week, Routines and Insights are at the top. Help is at the bottom, and you can replay this tour from there."), btn: () => "Start using Dose" },
+    p: () => (seen($(".tabbar")) ? "Tasks is your full list, Week shows seven days, and More has routines, insights and Help, where you can replay this tour. Your practice task is cleared now." : "Tasks, Week, Routines and Insights are at the top. Help is at the bottom, and you can replay this tour from there. Your practice task is cleared now."), btn: () => "Start using Dose" },
 ];
 const T_GUEST = "dose.tour.guest";
 let tour = null;
-function startTour(replay = false) {
+// Tasks made during the tour are practice: they carry demo: true, are never written anywhere, and go when it ends.
+function startTour() {
   if (tour) return;
   if (page !== "overview") { history.replaceState(null, "", "#overview"); route(); }
   tdCat = ""; sel = today(); render();
-  tour = { i: -1, replay, id: byPriority(dayTasks(sel).filter((t) => !t.done))[0]?.id || null, raf: 0, last: "" };
+  tour = { i: -1, id: null, raf: 0, last: "" };
   document.documentElement.classList.add("touring"); $("#tour").hidden = false;
   tourNext(); tourFrame();
 }
@@ -1234,13 +1238,16 @@ function tourFrame() {
 function tourDid(what, id) {   // called when a task is added or ticked
   if (!tour || tour.wait || STEPS[tour.i].on !== what) return;
   if (what === "add") tour.id = id;
-  // leave a moment to enjoy the tick; and someone already typing their next task doesn't need the tour
-  tour.wait = setTimeout(() => (what === "add" && $("#tdQaIn").value ? endTour() : tourNext()), what === "done" ? 1000 : 500);
+  // leave a moment to enjoy the tick; and someone already typing a second task is really using Dose: step aside and keep what they typed
+  tour.wait = setTimeout(() => (what === "add" && ($("#tdQaIn").value || demos().length > 1) ? endTour(true) : tourNext()), what === "done" ? 1000 : 500);
 }
-function endTour() {
+const demos = () => [...tasks.values()].filter((t) => t.demo);
+function endTour(keep) {
   if (!tour) return;
   cancelAnimationFrame(tour.raf); clearTimeout(tour.wait); tour = null;
   $("#tour").hidden = true; document.documentElement.classList.remove("touring"); $("#toast").classList.remove("on");
+  for (const t of demos()) { if (keep === true) { delete t.demo; write(t.id, () => sb.from("tasks").insert(dbRow(t))); } else tasks.delete(t.id); }
+  holdUntil = 0;
   if (!$("#app").hidden) markTour();
   render(); nudgeSoon();
 }
@@ -1263,15 +1270,16 @@ function inviteTour(tries = 0) {   // asked once per account, whatever they answ
   if (document.hidden || document.querySelector("dialog[open]") || Date.now() - lastTouch < 3000 || document.activeElement?.value) return void (tries < 40 && setTimeout(inviteTour, 3000, tries + 1));
   markTour(); $("#invDlg").showModal();
 }
-$("#ivGo").addEventListener("click", () => { $("#invDlg").close(); startTour(true); });
+$("#ivGo").addEventListener("click", () => { $("#invDlg").close(); startTour(); });
 $("#ivNo").addEventListener("click", () => $("#invDlg").close());
 $("#trNext").addEventListener("click", () => {
   if (tour?.wait) return;
-  if (tour && STEPS[tour.i].on === "add" && !tasks.size) { const t = addTask("Drink a glass of water", "", 2, sel); render(); return tourDid("add", t.id); }
+  if (tour && STEPS[tour.i].on === "add" && !tour.id) { const t = addTask("Example: drink a glass of water", "", 2, sel); render(); return tourDid("add", t.id); }
   tourNext();
 });
-$("#trSkip").addEventListener("click", endTour);
-$("#tourAgain").addEventListener("click", () => startTour(true));
+$("#trSkip").addEventListener("click", () => endTour());
+document.addEventListener("click", (e) => { if (tour && e.target.closest(".task .bd")) { e.preventDefault(); e.stopPropagation(); } }, true);   // no editing during practice
+$("#tourAgain").addEventListener("click", () => startTour());
 addEventListener("hashchange", () => { if (tour && page !== "overview") endTour(); });
 addEventListener("keydown", (e) => {   // Esc leaves the tour; page shortcuts wait until it's over
   if (!tour) return;
@@ -1601,7 +1609,7 @@ $("#phoneRow").addEventListener("submit", async (e) => {
 const CACHE = "dose.cache.v1";
 const hasSession = () => { try { return Object.keys(localStorage).some((k) => /^sb-.+-auth-token$/.test(k)); } catch (e) { return false; } };
 function cacheUid() { try { return JSON.parse(localStorage.getItem(CACHE) || "{}").uid || null; } catch (e) { return null; } }
-function saveCache() { if (DEMO || !uid) return; try { localStorage.setItem(CACHE, JSON.stringify({ uid, at: Date.now(), tasks: [...tasks.values()], routines: [...routines.values()] })); } catch (e) {} }
+function saveCache() { if (DEMO || !uid) return; try { localStorage.setItem(CACHE, JSON.stringify({ uid, at: Date.now(), tasks: real(), routines: [...routines.values()] })); } catch (e) {} }
 function dropCache() { try { localStorage.removeItem(CACHE); } catch (e) {} }
 function paintFromCache() {
   if (!hasSession()) return false;
