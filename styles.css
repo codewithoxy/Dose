@@ -230,6 +230,12 @@ kbd { font: 500 10.5px/1 var(--mono); padding: 3px 5px; border: 1px solid var(--
 .dd-xp { padding: 6px 9px; border-radius: 6px; background: var(--brand-soft); color: var(--brand-text); }
 .dd-lvl { padding: 6px 9px; border-radius: 6px; border: 1px solid var(--line); color: var(--text-2); }
 .done-dlg .btn { width: 100%; margin-top: 8px; }
+.save-dlg { padding-top: 24px; }
+.sv-ic { display: grid; place-items: center; width: 56px; height: 56px; margin: 0 auto 14px; border-radius: 50%; background: var(--brand-soft); }
+.sv-ic svg { width: 28px; height: 28px; fill: none; stroke: var(--brand-text); stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.save-dlg p { margin: 8px 0 18px; font-size: 14.5px; line-height: 1.5; text-wrap: pretty; }
+.save-dlg .inp { width: 100%; min-height: 48px; font-size: 16px; }
+.save-dlg .sv-err { margin: 8px 0 0; font-size: 13.5px; text-align: left; color: var(--red); }
 
 /* week: pill organiser, one compartment per day */
 .org { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; max-width: 620px; margin: 0 0 18px; padding: 10px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); }

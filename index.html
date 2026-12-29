@@ -454,7 +454,7 @@ try { const c = window.DOSE_CONFIG || {}; if (c.supabaseUrl && !String(c.supabas
               <li><b>Opens fast, even on a weak signal.</b> Dose keeps a copy of your tasks on the device, so Today shows straight away and updates once it connects. Signing out removes that copy.</li>
               <li><b>Settings stay on each device.</b> Theme, density, the Today visual and defaults are saved in this browser only.</li>
               <li><b>Signing in:</b> type your email and we send you a code. If your account has a password, <b>Use a password instead</b> still works. Your username is made from your email and shows in the top-right menu.</li>
-              <li><b>Without an account:</b> tasks live only in that browser. Clearing the browser's data removes them, and on iPhone the home screen app keeps its own separate list. Add your email before you rely on it.</li>
+              <li><b>Without an account:</b> tasks live only in that browser. Clearing the browser's data removes them, and on iPhone the home screen app keeps its own separate list. Add your email before you rely on it. Dose reminds you up to 3 times a day until you do.</li>
               <li><b>Phone number:</b> optional, for contact only. Add or change it in Settings → Account. Dose never sends SMS.</li>
               <li><b>Forgot your password?</b> You don't need it: sign in with a code. To set a new one, press <b>Use a password instead</b>, then <b>Forgot password?</b>, enter your email, and we'll email you a code. Type the code and your new password, and you're signed in. Your tasks stay safe.</li>
               <li><b>No code arriving?</b> Wait a minute and check your spam folder. You can ask for a new code after 60 seconds; only the newest code works.</li>
@@ -565,6 +565,20 @@ try { const c = window.DOSE_CONFIG || {}; if (c.supabaseUrl && !String(c.supabas
   <div class="dd-chips"><span class="dd-xp" id="ddXp"></span><span class="dd-lvl" id="ddLvl"></span></div>
   <button type="button" class="btn btn-brand btn-lg" id="ddNext">Plan tomorrow</button>
   <button type="button" class="btn btn-ghost btn-lg" id="ddClose">Close</button>
+</dialog>
+
+<!-- shown to people without an account, up to 3 times a day -->
+<dialog class="done-dlg save-dlg" id="saveDlg" aria-labelledby="svT">
+  <span class="sv-ic" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3 5 6v5.5c0 4.4 2.9 7.8 7 9.5 4.1-1.7 7-5.1 7-9.5V6z"/><path d="m9 12 2.2 2.2L15.2 10"/></svg></span>
+  <h2 id="svT">Keep your tasks safe</h2>
+  <p id="svSub"></p>
+  <form id="svForm" novalidate>
+    <label class="sr-only" for="svEmail">Email</label>
+    <input class="inp" id="svEmail" type="email" autocomplete="email" inputmode="email" enterkeyhint="send" autocapitalize="none" spellcheck="false" placeholder="you@example.com">
+    <p class="sv-err" id="svErr" role="alert" hidden></p>
+    <button type="submit" class="btn btn-brand btn-lg">Save my tasks</button>
+  </form>
+  <button type="button" class="btn btn-ghost btn-lg" id="svLater">Not now</button>
 </dialog>
 
 <div class="toast" id="toast" role="status" aria-live="polite"><span id="toastT"></span><b class="xp-chip" id="toastXp" hidden></b><button type="button" id="toastU">Undo</button></div>

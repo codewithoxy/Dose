@@ -55,7 +55,7 @@ function loadLocal() { const [kt, kr] = localKeys(); try { for (const t of JSON.
 let sbReadyResolve; const sbReady = new Promise((r) => (sbReadyResolve = r)); // writes made while Today shows the saved copy wait for the connection
 let cacheT = 0;
 function write(id, op) {
-  if (isLocal()) { saveLocal(); return; }
+  if (isLocal()) { saveLocal(); nudgeSoon(); return; }
   clearTimeout(cacheT); cacheT = setTimeout(saveCache, 400);
   inflight.set(id, (inflight.get(id) || 0) + 1);
   const p = (chains.get(id) || Promise.resolve())
@@ -1094,6 +1094,7 @@ document.addEventListener("visibilitychange", () => {
   if (document.hidden) return;
   if (today() !== lastDay) { if (sel === lastDay) sel = today(); lastDay = today(); render(); runRoutines(); }
   if (!DEMO && uid) reload();
+  nudgeSoon(2500);
 });
 addEventListener("online", () => { if (!DEMO && uid) { setSync("live"); reload(); } });
 addEventListener("offline", () => { if (!isLocal()) setSync("offline"); });
@@ -1165,9 +1166,37 @@ function startGuest(focus) {
   $("#auth").hidden = true; $("#app").hidden = false; $("#signOut").hidden = true; $("#signIn").hidden = false;
   $("#acctEmail").textContent = $("#sEmail").textContent = "Not signed in"; $("#acctEmail").title = ""; $("#avatarTxt").textContent = "D"; $("#phoneRow").hidden = true;
   setSync("demo"); $("#sync").title = "Saved on this device only";
-  route(); runRoutines(); idleMedia();
+  route(); runRoutines(); idleMedia(); nudgeSoon();
   if (focus && page === "overview") $("#tdQaIn").focus();   // straight to typing, like a notes app
 }
+// Reminder to save: at most 3 a day and 3 hours apart, only when there is something to lose,
+// and never while someone is typing, tapping or looking at another window.
+const NUDGE = "dose.nudge.v1", NUDGE_MAX = 3, NUDGE_GAP = 3 * 36e5, NUDGE_IDLE = 4000;
+let lastTouch = 0, nudgeT = 0;
+for (const ev of ["keydown", "pointerdown"]) document.addEventListener(ev, () => { lastTouch = Date.now(); }, true);
+function nudgeSoon(ms = 5000) { if (guest) { clearTimeout(nudgeT); nudgeT = setTimeout(nudge, ms); } }
+function nudge() {
+  if (!guest || document.hidden || !tasks.size) return;
+  let s = {}; try { s = JSON.parse(localStorage.getItem(NUDGE) || "{}") || {}; } catch (e) { return; }
+  const n = s.day === today() ? s.n : 0;
+  if (n >= NUDGE_MAX || Date.now() - (s.at || 0) < NUDGE_GAP) return;
+  if (!s.at && tasks.size < 3) return;                       // very first time: let them try Dose before asking
+  if (document.querySelector("dialog[open]") || Date.now() - lastTouch < NUDGE_IDLE || document.activeElement?.value) return nudgeSoon();
+  try { localStorage.setItem(NUDGE, JSON.stringify({ day: today(), n: n + 1, at: Date.now() })); } catch (e) { return; }
+  const c = tasks.size;
+  $("#svSub").textContent = `Your ${c === 1 ? "task is" : `${c} tasks are`} only in this browser. If its data gets cleared, they can't be recovered. Add your email to save them and see them on any device.`;
+  $("#svErr").hidden = true; $("#saveDlg").showModal();
+}
+setInterval(nudge, 6e4);
+$("#svLater").addEventListener("click", () => $("#saveDlg").close());
+$("#svForm").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const v = $("#svEmail").value.trim();
+  if (!okEmail(v)) { $("#svErr").textContent = "Enter your full email, like you@example.com."; $("#svErr").hidden = false; return $("#svEmail").focus(); }
+  $("#saveDlg").close(); showAuth(); $("#stEmail").value = v;
+  if (!pending() || pending().email !== v.toLowerCase()) { clearPending(); authView("start"); $("#startForm").requestSubmit(); }   // goes straight on to the code screen
+});
+
 // After sign-in: copy the tasks made without an account into the account. The device copy is deleted only
 // once everything is saved. Ids stay the same, so a retry after a dropped connection can't make doubles.
 let moveTold = false;
@@ -1189,7 +1218,7 @@ async function moveGuestTasks() {
       return;
     }
   }
-  try { [G_ON, G_TASKS, G_ROUT].forEach((k) => localStorage.removeItem(k)); } catch (e) {}
+  try { [G_ON, G_TASKS, G_ROUT, NUDGE].forEach((k) => localStorage.removeItem(k)); } catch (e) {}
 }
 
 // Loads the Supabase library once. After a failure, the next call tries again.
@@ -1276,7 +1305,7 @@ function authView(v) {
   document.querySelectorAll(".auth .em-to").forEach((b) => (b.textContent = authEmail));
   if (v === "reset") { $("#rsCode").disabled = false; $("#rsCode").closest(".auth-form").querySelector(".lbl").hidden = false; $("#rsCode").hidden = false; }
   paintResend();
-  setTimeout(() => document.querySelector(`.auth-view[data-view="${v}"] input:not([disabled])`)?.focus(), 30);
+  document.querySelector(`.auth-view[data-view="${v}"] input:not([disabled])`)?.focus();   // at once: a delay could steal the cursor from someone already typing
 }
 function formErr(form, msg, field) {
   const e = form.querySelector(".err"); e.textContent = msg; e.hidden = false;
