@@ -1,4 +1,8 @@
-# Turn on accounts: sign-up, email codes, sign-in codes, forgot password
+# Turn on accounts: email codes for everyone
+
+People type their email, get a code, and they're in. New and returning people use the same step. Two email templates matter: **Confirm signup** goes to new people, **Magic Link** goes to people who already have an account. Both must contain `{{ .Token }}`.
+
+People can also press **Start without an account**. Those tasks stay in their browser and you won't see those people in Supabase until they add an email.
 
 Do these steps **in this order**. Turning on sign-ups before email works would leave new users stuck waiting for a code that never arrives.
 
@@ -84,7 +88,7 @@ Supabase → **Authentication** → **Emails** → **Templates**.
 <p>The code expires in 1 hour. If you didn't ask for this, ignore this email. Your password stays the same.</p>
 ```
 
-**Magic Link** template (used by "Email me a sign-in code"). Subject: `Your Dose sign-in code`. Message body:
+**Magic Link** template (used when someone with an account signs in). Subject: `Your Dose sign-in code`. Message body:
 
 ```html
 <h2>Sign in to Dose</h2>
@@ -114,7 +118,7 @@ Supabase → **Authentication** → **URL Configuration**:
 
 ## Step 7. Invite codes (optional)
 
-Anyone with the link can now create an account without a code. Codes are still useful to see who came from where (each use is counted). To make one:
+Anyone with the link can now create an account without a code. The sign-in screen no longer asks for one, so skip this step unless you go back to invite-only. To make one:
 
 SQL Editor → New query:
 
@@ -143,16 +147,17 @@ from public.profiles p join auth.users u on u.id = p.id order by u.created_at;
 ## Step 8. Test it yourself before your friends do
 
 1. Hard-refresh the site with **Ctrl + Shift + R**.
-2. Sign out, then press **Forgot password?** with your own email.
+2. Sign out, then press **Use a password instead** → **Forgot password?** with your own email.
 3. Check that the email arrives (look in spam too), enter the code and a new password.
 4. ✅ If you land in the app, email works, and your friends can sign up.
-5. Sign out and try **Email me a sign-in code** too. That checks the Magic Link template.
+5. Sign out, type your email and press **Send my code**. That checks the Magic Link template.
+6. Do the same with an email that has never used Dose. That checks the Confirm signup template.
 
 ---
 
 ## Good to know
 
-- **Phone numbers are optional contact info.** People can add one at sign-up or later in Settings → Account. They're saved in international format (`+919876543210`). Nobody checks that a number is real, and Dose never sends SMS. See them with:
+- **Phone numbers are optional contact info.** People can add one in Settings → Account. They're saved in international format (`+919876543210`). Nobody checks that a number is real, and Dose never sends SMS. See them with:
   ```sql
   select p.username, p.phone, u.email from public.profiles p join auth.users u on u.id = p.id order by p.username;
   ```
@@ -160,16 +165,14 @@ from public.profiles p join auth.users u on u.id = p.id order by u.created_at;
 - **The dashboard's "Add user" button works.** An account made there gets a username from its email (for example `rahul.k@gmail.com` becomes `rahul_k`).
 - **Sign-up is open.** Anyone who has the link can make an account. Their tasks are private (Row Level Security), but every sign-up sends an email through your Gmail. If strangers start signing up, switch it off in Authentication → Sign In / Providers → **Allow new users to sign up**.
 - **Codes expire after 1 hour.** People can ask for a new one after 60 seconds. Only the newest code works.
-- **An invite use is counted at sign-up**, even if the person never types the email code. Make another code if one runs out.
+- **Invite codes are no longer on the sign-in screen.** The table stays in the database in case you want invite-only again.
 - **Free Supabase rate limit:** with custom SMTP, Supabase sends up to 30 auth emails per hour by default. That's plenty for a few friends. Change it under Authentication → Rate Limits if needed.
 
 ## If something goes wrong
 
 | What you see | What to check |
 |---|---|
-| "Sign-up isn't set up yet" | Step 2 wasn't run, or it failed. Run `signup.sql` again. |
 | "We couldn't send the email" | Step 4: check the App Password and that port is 465. |
 | Email arrives without a code | Step 5: the template must contain `{{ .Token }}`. Sign-in codes use the **Magic Link** template. |
-| "There's no account with this email" on sign-in with a code | That's expected for unknown emails: sign-in codes never create accounts. Create one on the sign-up page first. |
-| "Creating accounts is switched off" | Step 6: turn on Allow new users to sign up. |
+| "New accounts are switched off right now" | Step 6: turn on Allow new users to sign up. |
 | Account created but no email ever | Step 4 isn't saved, or it's in spam. Check Authentication → Logs. |

@@ -38,14 +38,26 @@ try { const c = window.DOSE_CONFIG || {}; if (c.supabaseUrl && !String(c.supabas
     <div class="auth-brand"><img src="icons/icon.svg" alt="" width="30" height="30"><b>Dose</b><span>Task Engine</span></div>
     <div class="auth-hero"><img class="train-img" alt="" width="420" height="222" decoding="async"></div>
     <div class="auth-box">
-      <div class="auth-tabs" id="authTabs" role="tablist" aria-label="Account">
-        <button type="button" role="tab" data-go="signin" aria-selected="true">Sign in</button>
-        <button type="button" role="tab" data-go="signup" aria-selected="false">Create account</button>
+      <!-- START: ONE FIELD, NEW OR RETURNING -->
+      <div class="auth-view" data-view="start">
+        <h1 id="stTitle">What's your email?</h1>
+        <p class="muted" id="stSub">We'll send you a code to sign in. No password, and it's the same step if you're new.</p>
+        <form id="startForm" class="auth-form" autocomplete="on" novalidate>
+          <label class="lbl" for="stEmail">Email</label>
+          <div class="fld"><svg class="fi" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2.5"/><path d="m4 7 8 6 8-6"/></svg><input class="inp" id="stEmail" type="email" required autocomplete="email" inputmode="email" enterkeyhint="send" autocapitalize="none" spellcheck="false" placeholder="you@example.com"></div>
+          <p class="err" role="alert" hidden></p>
+          <button class="btn btn-brand btn-lg" type="submit">Send my code</button>
+        </form>
+        <div class="or"><span>or</span></div>
+        <button type="button" class="btn btn-ghost btn-lg wide" id="guestBtn">Start without an account</button>
+        <p class="hint guest-hint" id="guestHint">Your tasks stay on this device. Add your email later to keep them safe and see them everywhere.</p>
+        <p class="auth-alt"><button type="button" class="link" data-go="signin">Use a password instead</button></p>
       </div>
-      <!-- SIGN IN -->
-      <div class="auth-view" data-view="signin">
-        <h1>Welcome back</h1>
-        <p class="muted">Sign in to pick up where you left off.</p>
+
+      <!-- SIGN IN WITH A PASSWORD (accounts that have one) -->
+      <div class="auth-view" data-view="signin" hidden>
+        <h1>Sign in with your password</h1>
+        <p class="muted">For accounts that already have one.</p>
         <form id="authForm" class="auth-form" autocomplete="on" novalidate>
           <label class="lbl" for="email">Email</label>
           <div class="fld"><svg class="fi" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2.5"/><path d="m4 7 8 6 8-6"/></svg><input class="inp" id="email" type="email" required autocomplete="username" inputmode="email" autocapitalize="none" spellcheck="false" placeholder="you@example.com"></div>
@@ -54,67 +66,21 @@ try { const c = window.DOSE_CONFIG || {}; if (c.supabaseUrl && !String(c.supabas
           <p id="authErr" class="err" role="alert" hidden></p>
           <button class="btn btn-brand btn-lg" type="submit" id="authBtn">Sign in</button>
         </form>
-        <div class="or"><span>or</span></div>
-        <button type="button" class="btn btn-ghost btn-lg wide" data-go="codein"><svg class="bi" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2.5"/><path d="m4 7 8 6 8-6"/></svg> Email me a sign-in code</button>
-        <p class="auth-alt">New here? <button type="button" class="link" data-go="signup">Create an account</button></p>
-      </div>
-
-      <!-- CREATE ACCOUNT -->
-      <div class="auth-view" data-view="signup" hidden>
-        <h1>Create your account</h1>
-        <p class="muted">It's free, and your tasks stay private to you.</p>
-        <form id="signupForm" class="auth-form" autocomplete="on" novalidate>
-          <label class="lbl" for="suUser">Username</label>
-          <div class="fld"><svg class="fi" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.6"/><path d="M15.6 12v1.3a2.6 2.6 0 0 0 5.2 0V12A8.8 8.8 0 1 0 17 19.2"/></svg><input class="inp" id="suUser" required maxlength="20" autocomplete="nickname" autocapitalize="none" spellcheck="false" placeholder="rahul_k" aria-describedby="suUserHelp"></div>
-          <small class="hint" id="suUserHelp">3 to 20 characters: letters, numbers or _</small>
-          <label class="lbl" for="suEmail">Email</label>
-          <div class="fld"><svg class="fi" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2.5"/><path d="m4 7 8 6 8-6"/></svg><input class="inp" id="suEmail" type="email" required autocomplete="email" inputmode="email" autocapitalize="none" spellcheck="false" placeholder="you@example.com" aria-describedby="suEmailHelp"></div>
-          <small class="hint" id="suEmailHelp">We'll send a code here to confirm it's yours.</small>
-          <label class="lbl" for="suPhone">Phone <span class="opt">(optional)</span></label>
-          <div class="fld"><svg class="fi" viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="3" width="10" height="18" rx="2.5"/><path d="M11 18h2"/></svg><input class="inp" id="suPhone" type="tel" maxlength="20" autocomplete="tel" inputmode="tel" placeholder="+91 98765 43210" aria-describedby="suPhoneHelp"></div>
-          <small class="hint" id="suPhoneHelp">For contact only. Dose never sends SMS.</small>
-          <label class="lbl" for="suPw">Password</label>
-          <div class="pw fld"><svg class="fi" viewBox="0 0 24 24" aria-hidden="true"><rect x="4.5" y="10.5" width="15" height="10" rx="2.5"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5"/></svg><input class="inp" id="suPw" type="password" required minlength="8" autocomplete="new-password" placeholder="At least 8 characters"><button type="button" class="eye" aria-label="Show password" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg></button></div>
-          <div class="pw-meter" id="pwMeter" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
-          <small class="hint" id="pwMeterTxt">Use 8 or more characters. Longer is stronger.</small>
-          <label class="lbl" for="suPw2">Confirm password</label>
-          <div class="pw fld"><svg class="fi" viewBox="0 0 24 24" aria-hidden="true"><rect x="4.5" y="10.5" width="15" height="10" rx="2.5"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5"/></svg><input class="inp" id="suPw2" type="password" required minlength="8" autocomplete="new-password" placeholder="Type it again"><button type="button" class="eye" aria-label="Show password" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg></button></div>
-          <button type="button" class="link code-toggle" id="haveCode" aria-expanded="false" aria-controls="codeWrap">Have an invite code?</button>
-          <div class="code-wrap" id="codeWrap" hidden>
-            <label class="lbl" for="suCode">Invite code <span class="opt">(optional)</span></label>
-            <div class="fld"><svg class="fi" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9.5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v1a2 2 0 0 0 0 3v1a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-1a2 2 0 0 0 0-3z"/><path d="M14.5 8v8" stroke-dasharray="1.6 1.8"/></svg><input class="inp mono-inp" id="suCode" maxlength="40" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="e.g. 1E8ED29A18"></div>
-          </div>
-          <p class="err" role="alert" hidden></p>
-          <button class="btn btn-brand btn-lg" type="submit">Create account</button>
-        </form>
-        <p class="auth-alt">Already have an account? <button type="button" class="link" data-go="signin">Sign in</button></p>
-      </div>
-
-      <!-- SIGN IN WITH AN EMAIL CODE: ASK FOR EMAIL -->
-      <div class="auth-view" data-view="codein" hidden>
-        <h1>Sign in with a code</h1>
-        <p class="muted">No password needed. We'll email you a code to sign in.</p>
-        <form id="codeinForm" class="auth-form" novalidate>
-          <label class="lbl" for="ciEmail">Email</label>
-          <div class="fld"><svg class="fi" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2.5"/><path d="m4 7 8 6 8-6"/></svg><input class="inp" id="ciEmail" type="email" required autocomplete="email" inputmode="email" autocapitalize="none" spellcheck="false" placeholder="you@example.com"></div>
-          <p class="err" role="alert" hidden></p>
-          <button class="btn btn-brand btn-lg" type="submit">Email me a code</button>
-        </form>
-        <p class="auth-alt"><button type="button" class="link" data-go="signin">Sign in with password</button></p>
+        <p class="auth-alt"><button type="button" class="link" data-go="start">Email me a code instead</button></p>
       </div>
 
       <!-- SIGN IN WITH AN EMAIL CODE: ENTER CODE -->
       <div class="auth-view" data-view="codeverify" hidden>
         <h1>Check your email</h1>
-        <p class="muted">We sent a sign-in code to <b class="em-to"></b>.</p>
+        <p class="muted">We sent a code to <b class="em-to"></b>. Type it here and you're in.</p>
         <form id="codeverifyForm" class="auth-form" novalidate>
           <label class="lbl" for="cvCode">Code</label>
           <input class="inp otp" id="cvCode" required inputmode="numeric" autocomplete="one-time-code" maxlength="10" placeholder="Code from the email">
           <small class="hint">It can take a minute. Check your spam folder too.</small>
           <p class="err" role="alert" hidden></p>
-          <button class="btn btn-brand btn-lg" type="submit">Sign in</button>
+          <button class="btn btn-brand btn-lg" type="submit">Continue</button>
         </form>
-        <p class="auth-alt"><button type="button" class="link resend" data-kind="login">Send a new code</button> · <button type="button" class="link" data-go="codein">Use a different email</button></p>
+        <p class="auth-alt"><button type="button" class="link resend" data-kind="login">Send a new code</button> · <button type="button" class="link" data-go="start">Use a different email</button></p>
       </div>
 
       <!-- CONFIRM EMAIL WITH CODE -->
@@ -128,7 +94,7 @@ try { const c = window.DOSE_CONFIG || {}; if (c.supabaseUrl && !String(c.supabas
           <p class="err" role="alert" hidden></p>
           <button class="btn btn-brand btn-lg" type="submit">Confirm email</button>
         </form>
-        <p class="auth-alt"><button type="button" class="link resend" data-kind="signup">Send a new code</button> · <button type="button" class="link" data-go="signup">Use a different email</button></p>
+        <p class="auth-alt"><button type="button" class="link resend" data-kind="signup">Send a new code</button> · <button type="button" class="link" data-go="start">Use a different email</button></p>
       </div>
 
       <!-- FORGOT PASSWORD: ASK FOR EMAIL -->
@@ -211,6 +177,7 @@ try { const c = window.DOSE_CONFIG || {}; if (c.supabaseUrl && !String(c.supabas
         <label class="menu-item radio"><input type="radio" name="theme" value="dark"> Dark</label>
         <label class="menu-item radio"><input type="radio" name="theme" value="system"> System</label>
         <label class="menu-item radio"><input type="radio" name="theme" value="light"> Light</label>
+        <button type="button" class="menu-item" id="signIn" hidden>Save to an account</button>
         <button type="button" class="menu-item" id="signOut" hidden>Sign out</button>
       </div>
     </div>
@@ -343,7 +310,7 @@ try { const c = window.DOSE_CONFIG || {}; if (c.supabaseUrl && !String(c.supabas
             <div class="card form">
               <div class="frow2"><div><b>Export everything</b><small>All tasks and routines as a JSON file.</small></div><button type="button" class="btn btn-ghost" id="exportBtn">Download JSON</button></div>
               <div class="frow2"><div><b>Copy day summary</b><small>Plain text, ready to paste in chat or email.</small></div><button type="button" class="btn btn-ghost" id="copySum2">Copy</button></div>
-              <div class="frow2" id="clearRow" hidden><div><b>Clear demo data</b><small>Removes every task saved in this browser.</small></div><button type="button" class="btn btn-danger" id="clearDemo">Clear</button></div>
+              <div class="frow2" id="clearRow" hidden><div><b>Clear all tasks</b><small>Removes every task saved in this browser.</small></div><button type="button" class="btn btn-danger" id="clearDemo">Clear</button></div>
             </div>
           </section>
           <section class="set-sec" id="set-account">
@@ -351,6 +318,7 @@ try { const c = window.DOSE_CONFIG || {}; if (c.supabaseUrl && !String(c.supabas
             <div class="card form">
               <div class="frow2"><div><b>Signed in as</b><small>Your username and email.</small></div><div class="right"><code id="sEmail">Demo mode</code></div></div>
               <form class="frow2" id="phoneRow" hidden novalidate><div><b><label for="sPhone">Phone</label></b><small>Optional, for contact only. Dose never sends SMS.</small></div><div class="phone-edit"><input class="inp" id="sPhone" type="tel" maxlength="20" autocomplete="tel" inputmode="tel" placeholder="+91 98765 43210"><button type="submit" class="btn btn-ghost" id="sPhoneSave">Save</button></div></form>
+              <div class="frow2" id="signInRow" hidden><div><b>Save to an account</b><small>Your tasks are on this device only. Add your email to keep them safe and see them on your other devices.</small></div><button type="button" class="btn btn-brand" id="signIn2">Add email</button></div>
               <div class="frow2"><div><b>Sign out</b><small>On this device only.</small></div><button type="button" class="btn btn-ghost" id="signOut2">Sign out</button></div>
             </div>
           </section>
@@ -382,11 +350,10 @@ try { const c = window.DOSE_CONFIG || {}; if (c.supabaseUrl && !String(c.supabas
 
           <section class="set-sec" id="hp-start">
             <h2 class="h2">Getting started</h2>
-            <p>Dose keeps one list per day. Your tasks are saved to your account, so the same list shows on your phone and your laptop.</p>
+            <p>Dose keeps one list per day. Sign in with your email and the same list shows on your phone and your laptop.</p>
             <ol>
-              <li><b>New here?</b> On the sign-in page, press <b>Create an account</b>. Choose a username, and enter your email and a password (at least 8 characters). If the admin gave you an <b>invite code</b>, press <b>Have an invite code?</b> and type it; otherwise leave it out.</li>
-              <li>We email you a code. Type it in to confirm your email, and you're in.</li>
-              <li>Next time, sign in with your <b>email</b> and password, or press <b>Email me a sign-in code</b> to sign in with a code instead, with no password needed.</li>
+              <li><b>Type your email</b> and press <b>Send my code</b>. We email you a code; type it in and you're in. It's the same step whether you're new or coming back, and there's no password to remember.</li>
+              <li><b>In a hurry?</b> Press <b>Start without an account</b> and add tasks straight away. They stay on that device only. Press <b>Save to an account</b> whenever you like, and they move into your account.</li>
               <li>Put Dose on your phone's home screen so it opens like an app:
                 <ul>
                   <li><b>Android (Chrome):</b> ⋮ menu → <b>Add to Home screen</b> → <b>Install</b>.</li>
@@ -486,9 +453,10 @@ try { const c = window.DOSE_CONFIG || {}; if (c.supabaseUrl && !String(c.supabas
               <li><b>Changes sync in a few seconds.</b> Finish a task on your phone and it's struck through on your laptop too. If a page looks out of date, refresh it.</li>
               <li><b>Opens fast, even on a weak signal.</b> Dose keeps a copy of your tasks on the device, so Today shows straight away and updates once it connects. Signing out removes that copy.</li>
               <li><b>Settings stay on each device.</b> Theme, density, the Today visual and defaults are saved in this browser only.</li>
-              <li><b>Signing in:</b> use your email and password, or <b>Email me a sign-in code</b> on the sign-in page. Your username shows in the top-right menu.</li>
+              <li><b>Signing in:</b> type your email and we send you a code. If your account has a password, <b>Use a password instead</b> still works. Your username is made from your email and shows in the top-right menu.</li>
+              <li><b>Without an account:</b> tasks live only in that browser. Clearing the browser's data removes them, and on iPhone the home screen app keeps its own separate list. Add your email before you rely on it.</li>
               <li><b>Phone number:</b> optional, for contact only. Add or change it in Settings → Account. Dose never sends SMS.</li>
-              <li><b>Forgot your password?</b> On the sign-in page, press <b>Forgot password?</b>, enter your email, and we'll email you a code. Type the code and your new password, and you're signed in. Your tasks stay safe.</li>
+              <li><b>Forgot your password?</b> You don't need it: sign in with a code. To set a new one, press <b>Use a password instead</b>, then <b>Forgot password?</b>, enter your email, and we'll email you a code. Type the code and your new password, and you're signed in. Your tasks stay safe.</li>
               <li><b>No code arriving?</b> Wait a minute and check your spam folder. You can ask for a new code after 60 seconds; only the newest code works.</li>
               <li><b>Something looks broken after an update?</b> Press <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>R</kbd> on a laptop, or close the app fully and reopen it on a phone.</li>
               <li><b>Keep a copy:</b> Settings → Data → <b>Download JSON</b> saves all your tasks to a file.</li>

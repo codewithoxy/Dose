@@ -2,6 +2,7 @@
 // Storage modes:
 //   cloud: Supabase (login + Postgres + realtime sync across devices)
 //   demo:  localStorage, used automatically while config.js still has placeholder keys
+//   guest: localStorage, for someone who starts without an account; moved into the account when they sign in
 const SUPABASE_CDN = "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm";
 const LS_KEY = "dose.tasks.v2";
 const cfg = window.DOSE_CONFIG || {};
@@ -38,6 +39,9 @@ let catFilter = "";
 let routines = new Map(); // id -> routine rule
 let holdUntil = 0, holdTimer = 0, dirty = false;
 let sb = null, uid = null, channel = null;
+let guest = false;                       // using Dose without an account
+const isLocal = () => DEMO || guest;     // tasks live in this browser, not in Supabase
+const G_ON = "dose.guest.on", G_TASKS = "dose.guest.tasks.v1", G_ROUT = "dose.guest.routines.v1";
 const chains = new Map(), inflight = new Map();
 
 // ---------- storage ----------
@@ -45,12 +49,13 @@ const hm = (t) => (t ? String(t).slice(0, 5) : null);
 const norm = (r) => ({ id: r.id, title: r.title, description: r.description || "", priority: r.priority || 2, day: r.day, done: !!r.done, done_at: r.done_at || null, created_at: r.created_at || new Date().toISOString(), category: r.category || null, estimate_min: r.estimate_min || null, due_time: hm(r.due_time), series_id: r.series_id || null });
 const normR = (r) => ({ ...r, due_time: hm(r.due_time), category: r.category || null, estimate_min: r.estimate_min || null });
 const dbRow = (t) => ({ id: t.id, title: t.title, description: t.description, priority: t.priority, day: t.day, done: t.done, done_at: t.done_at, category: t.category, estimate_min: t.estimate_min, due_time: t.due_time, series_id: t.series_id });
-function saveLocal() { if (!DEMO) return; try { localStorage.setItem(LS_KEY, JSON.stringify([...tasks.values()])); localStorage.setItem(LS_ROUT, JSON.stringify([...routines.values()])); } catch (e) {} }
-function loadLocal() { try { for (const t of JSON.parse(localStorage.getItem(LS_KEY) || "[]")) if (t && t.id) tasks.set(t.id, norm(t)); for (const r of JSON.parse(localStorage.getItem(LS_ROUT) || "[]")) if (r && r.id) routines.set(r.id, normR(r)); } catch (e) {} }
+const localKeys = () => (guest ? [G_TASKS, G_ROUT] : [LS_KEY, LS_ROUT]);
+function saveLocal() { if (!isLocal()) return; const [kt, kr] = localKeys(); try { localStorage.setItem(kt, JSON.stringify([...tasks.values()])); localStorage.setItem(kr, JSON.stringify([...routines.values()])); } catch (e) { toast("This browser is blocking storage, so tasks can't be saved here."); } }
+function loadLocal() { const [kt, kr] = localKeys(); try { for (const t of JSON.parse(localStorage.getItem(kt) || "[]")) if (t && t.id) tasks.set(t.id, norm(t)); for (const r of JSON.parse(localStorage.getItem(kr) || "[]")) if (r && r.id) routines.set(r.id, normR(r)); } catch (e) {} }
 let sbReadyResolve; const sbReady = new Promise((r) => (sbReadyResolve = r)); // writes made while Today shows the saved copy wait for the connection
 let cacheT = 0;
 function write(id, op) {
-  if (DEMO) { saveLocal(); return; }
+  if (isLocal()) { saveLocal(); return; }
   clearTimeout(cacheT); cacheT = setTimeout(saveCache, 400);
   inflight.set(id, (inflight.get(id) || 0) + 1);
   const p = (chains.get(id) || Promise.resolve())
@@ -169,7 +174,7 @@ const ICONS = {
 const icon = (k) => `<svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[k]}</svg>`;
 const PAGES = ["overview", "tasks", "week", "routines", "insights", "settings", "help"];
 const NAV = [["overview", "Today"], ["tasks", "Tasks"], ["week", "Week"], null, ["routines", "Routines"], ["insights", "Insights"]];
-let page = "overview", weekAnchor = null, bannerOff = false, bannerFn = null;
+let page = "overview", weekAnchor = null, bannerOff = false, guestOff = false, bannerFn = null;
 
 // ---------- settings (per device) ----------
 const settings = { defPri: 2, defCat: "", weekStart: 1, vibrate: true, theme: "dark", density: "comfortable", visual: "auto" };
@@ -238,6 +243,7 @@ function renderTop() {
   const old = unfinishedEarlier();
   let msg = "", act = "";
   if (DEMO) { msg = "Demo mode: saved in this browser only."; act = "How to sync"; bannerFn = () => toast("Add your Supabase keys in config.js (README Step 5)."); }
+  else if (guest && tasks.size && !guestOff) { msg = "Saved on this device only."; act = "Save to an account"; bannerFn = () => showAuth(); }
   else if (old.length) { msg = `${old.length} unfinished ${old.length === 1 ? "task" : "tasks"} from earlier days.`; act = "Bring to today"; bannerFn = bringUnfinished; }
   $("#banner").hidden = bannerOff || !msg; $("#bannerText").textContent = msg; $("#bannerAct").textContent = act;
 }
@@ -630,7 +636,7 @@ function renderInsights() {
 function renderSettings() {
   $("#sPri").value = String(settings.defPri); $("#sCat").value = settings.defCat || ""; $("#sWeek").value = String(settings.weekStart);
   $("#sVib").checked = !!settings.vibrate; $("#sTheme").value = settings.theme; $("#sVis").value = settings.visual || "auto"; $("#sDensity").value = settings.density;
-  $("#clearRow").hidden = !DEMO; $("#signOut2").closest(".frow2").hidden = DEMO;
+  $("#clearRow").hidden = !isLocal(); $("#signOut2").closest(".frow2").hidden = isLocal(); $("#signInRow").hidden = !guest;
 }
 
 // ---------- helpers used by actions ----------
@@ -880,7 +886,7 @@ $("#logForm").addEventListener("submit", async (e) => {
 
 async function createRoutine(f, fromTask = null) {
   const r = { id: uuid(), title: f.title, description: f.description, priority: f.priority, category: f.category, estimate_min: f.estimate_min, due_time: f.due_time, repeat: f.repeat, weekday: parse(f.day).getDay(), start_day: f.day, generated_until: fromTask ? f.day : null, active: true };
-  if (!DEMO) {
+  if (!isLocal()) {
     const { error } = await sb.from("routines").insert(r); // must exist before tasks point at it
     if (error) { console.error(error); toast("Couldn't save the routine. Check your connection."); return null; }
   }
@@ -893,7 +899,7 @@ async function createRoutine(f, fromTask = null) {
 async function stopRoutine(r) {
   const td = today(), up = [...tasks.values()].filter((t) => t.series_id === r.id && !t.done && t.day > td);
   r.active = false; up.forEach((t) => tasks.delete(t.id));
-  if (!DEMO) {
+  if (!isLocal()) {
     const a = await sb.from("routines").update({ active: false }).eq("id", r.id);
     const b = await sb.from("tasks").delete().eq("series_id", r.id).eq("done", false).gt("day", td);
     if (a.error || b.error) { console.error(a.error || b.error); toast("Couldn't stop the routine. Reloading."); reload(); return; }
@@ -924,7 +930,7 @@ async function runRoutines() {
     }
     if (!ups.length) return;
     for (const t of rows) tasks.set(t.id, t);
-    if (DEMO) saveLocal();
+    if (isLocal()) saveLocal();
     else {
       if (rows.length) { const { error } = await sb.from("tasks").upsert(rows.map(dbRow), { onConflict: "series_id,day", ignoreDuplicates: true }); if (error) throw error; }
       for (const r of ups) { const { error } = await sb.from("routines").update({ generated_until: r.generated_until }).eq("id", r.id); if (error) throw error; }
@@ -950,7 +956,7 @@ $("#dayInput").addEventListener("change", (e) => { if (e.target.value) go(e.targ
 $("#brand").addEventListener("click", () => { if (location.hash === "#overview" || !location.hash) go(today()); });
 for (const id of ["#logBtn", "#fab", "#insertBtn"]) $(id).addEventListener("click", () => openLog());
 $("#searchBtn").addEventListener("click", openCmd);
-$("#bannerX").addEventListener("click", () => { bannerOff = true; renderTop(); });
+$("#bannerX").addEventListener("click", () => { if (guest && !guestOff && tasks.size) guestOff = true; else bannerOff = true; renderTop(); });
 $("#bannerAct").addEventListener("click", () => bannerFn && bannerFn());
 $("#avatarBtn").addEventListener("click", (e) => { e.stopPropagation(); const m = $("#acctMenu"); m.hidden = !m.hidden; $("#avatarBtn").setAttribute("aria-expanded", !m.hidden); });
 $("#moreBtn").addEventListener("click", (e) => { e.stopPropagation(); const s = $("#moreSheet"); s.hidden = !s.hidden; $("#moreBtn").setAttribute("aria-expanded", !s.hidden); });
@@ -1090,7 +1096,7 @@ document.addEventListener("visibilitychange", () => {
   if (!DEMO && uid) reload();
 });
 addEventListener("online", () => { if (!DEMO && uid) { setSync("live"); reload(); } });
-addEventListener("offline", () => setSync("offline"));
+addEventListener("offline", () => { if (!isLocal()) setSync("offline"); });
 // ---------- sync status ----------
 function setSync(s) {
   $("#sync").dataset.s = s;
@@ -1137,40 +1143,101 @@ function subscribe() {
     });
 }
 async function startCloud(user) {
-  uid = user.id;
-  $("#auth").hidden = true; $("#app").hidden = false; $("#signOut").hidden = false;
+  uid = user.id; guest = false; clearPending();
+  $("#auth").hidden = true; $("#app").hidden = false; $("#signOut").hidden = false; $("#signIn").hidden = true;
   showWho(user, user.user_metadata?.username || "");
   loadProfile(user);
   setSync("connecting");
   if (cacheUid() !== uid) { tasks = new Map(); routines = new Map(); }
   syncing = !tasks.size;   // nothing saved on this device yet: show the loader until the first fetch lands
   route();
-  try { await reload(); } finally { if (syncing) { syncing = false; render(); } }
+  try { await moveGuestTasks(); await reload(); } finally { if (syncing) { syncing = false; render(); } }
   subscribe();
 }
-// If someone submits an auth form before the Supabase library has arrived, hold it and submit again once it's ready.
+
+// ---------- guest: use Dose first, add an email later ----------
+const guestOn = () => { try { return localStorage.getItem(G_ON) === "1"; } catch (e) { return false; } };
+const guestCount = () => { try { return JSON.parse(localStorage.getItem(G_TASKS) || "[]").length; } catch (e) { return 0; } };
+function startGuest(focus) {
+  guest = true; uid = null; clearPending();
+  try { localStorage.setItem(G_ON, "1"); } catch (e) {}
+  tasks = new Map(); routines = new Map(); loadLocal();
+  $("#auth").hidden = true; $("#app").hidden = false; $("#signOut").hidden = true; $("#signIn").hidden = false;
+  $("#acctEmail").textContent = $("#sEmail").textContent = "Not signed in"; $("#acctEmail").title = ""; $("#avatarTxt").textContent = "D"; $("#phoneRow").hidden = true;
+  setSync("demo"); $("#sync").title = "Saved on this device only";
+  route(); runRoutines(); idleMedia();
+  if (focus && page === "overview") $("#tdQaIn").focus();   // straight to typing, like a notes app
+}
+// After sign-in: copy the tasks made without an account into the account. The device copy is deleted only
+// once everything is saved. Ids stay the same, so a retry after a dropped connection can't make doubles.
+let moveTold = false;
+async function moveGuestTasks() {
+  let ts = [], rs = [];
+  try { ts = JSON.parse(localStorage.getItem(G_TASKS) || "[]").map(norm); rs = JSON.parse(localStorage.getItem(G_ROUT) || "[]").map(normR); } catch (e) {}
+  if (ts.length || rs.length) {
+    try {
+      const once = { onConflict: "id", ignoreDuplicates: true };
+      if (rs.length) { const { error } = await sb.from("routines").upsert(rs, once); if (error) throw error; }   // tasks point at routines, so routines go first
+      for (let i = 0; i < ts.length; i += 500) {
+        const rows = ts.slice(i, i + 500).map((t) => dbRow({ ...t, title: t.title.slice(0, 200), description: t.description.slice(0, 2000) }));
+        const { error } = await sb.from("tasks").upsert(rows, once); if (error) throw error;
+      }
+      if (ts.length) toast(`${ts.length} ${ts.length === 1 ? "task" : "tasks"} saved to your account`);
+    } catch (e) { console.error(e); 
+      if (!moveTold) { moveTold = true; toast("Your tasks are safe on this device. Still moving them to your account…"); }
+      const me = uid; setTimeout(() => { if (uid === me && uid) moveGuestTasks().then(() => reload()); }, 8000);   // keep trying until it works
+      return;
+    }
+  }
+  try { [G_ON, G_TASKS, G_ROUT].forEach((k) => localStorage.removeItem(k)); } catch (e) {}
+}
+
+// Loads the Supabase library once. After a failure, the next call tries again.
+let connecting = null, tries = 0;
+function connect() {
+  if (sb) return Promise.resolve();
+  return (connecting ||= import(SUPABASE_CDN + (tries ? `?retry=${tries}` : "")).then(({ createClient }) => {
+    sb = createClient(cfg.supabaseUrl, cfg.supabaseKey, { auth: { persistSession: true, autoRefreshToken: true } }); sbReadyResolve();
+    sb.auth.onAuthStateChange((ev) => { if (ev === "SIGNED_OUT" && uid) showAuth(); });
+  }).catch((e) => { connecting = null; tries++; throw e; }));
+}
+// If someone submits an auth form before the library has arrived, hold it and submit again once it's ready.
+const NO_NET = "Couldn't reach the server. Check your internet and try again.";
 $("#auth").addEventListener("submit", (e) => {
   if (sb || DEMO) return;
   e.preventDefault(); e.stopImmediatePropagation();
   const f = e.target, btn = f.querySelector("button[type=submit]"); if (btn) btn.disabled = true;
-  sbReady.then(() => { if (btn) btn.disabled = false; f.requestSubmit(); });
+  connect().then(() => { if (btn) btn.disabled = false; f.requestSubmit(); }, () => { if (btn) btn.disabled = false; formErr(f, NO_NET); });
 }, true);
 document.addEventListener("click", (e) => {
-  const b = e.target.closest("#auth button:not([type=submit])"); if (!b || sb || DEMO || b.classList.contains("eye") || b.dataset.go) return;
+  const b = e.target.closest("#auth button.resend"); if (!b || sb || DEMO) return;
   e.preventDefault(); e.stopImmediatePropagation(); b.disabled = true;
-  sbReady.then(() => { b.disabled = false; b.click(); });
+  connect().then(() => { b.disabled = false; b.click(); }, () => { b.disabled = false; toast(NO_NET); });
 }, true);
+// Waiting for a code: remembered for 15 minutes, because phones often reload the page while you're in the mail app.
+const PENDING = "dose.signin.v1";
+function setPending() { try { localStorage.setItem(PENDING, JSON.stringify({ email: authEmail, at: Date.now() })); } catch (e) {} }
+function clearPending() { try { localStorage.removeItem(PENDING); } catch (e) {} }
+function pending() { try { const p = JSON.parse(localStorage.getItem(PENDING) || "null"); return p && p.email && Date.now() - p.at < 9e5 ? p : null; } catch (e) { return null; } }
 function showAuth() {
-  uid = null; if (channel && sb) { sb.removeChannel(channel); channel = null; }
+  uid = null; guest = false; if (channel && sb) { sb.removeChannel(channel); channel = null; }
   tasks = new Map(); routines = new Map(); dropCache();
-  $("#app").hidden = true; $("#auth").hidden = false;
+  $("#app").hidden = true; $("#auth").hidden = false; $("#acctMenu").hidden = true;
   requestAnimationFrame(loadTrain);
-  authView("signin");
+  // coming from "without an account": say what the email is for, and keep the way back
+  const g = guestOn(), n = guestCount();
+  $("#stTitle").textContent = g && n ? "Save your tasks" : "What's your email?";
+  $("#stSub").textContent = g && n ? `Enter your email and type the code we send. Your ${n === 1 ? "task moves" : `${n} tasks move`} into your account.` : "We'll send you a code to sign in. No password, and it's the same step if you're new.";
+  $("#guestBtn").textContent = g ? "Back to my tasks" : "Start without an account";
+  $("#guestHint").hidden = g;
+  const p = pending();
+  if (p) { authEmail = p.email; startResend(Math.max(0, 60 - Math.floor((Date.now() - p.at) / 1000))); }
+  authView(p ? "codeverify" : "start");
 }
 
-// ---------- accounts: sign in, create account, confirm email, reset password ----------
-// Codes arrive by email. Supabase checks them; the invite code and username are
-// enforced again by database triggers (supabase/signup.sql), so skipping this form doesn't help anyone.
+// ---------- accounts: email code for everyone, password for accounts that have one ----------
+// Codes arrive by email and Supabase checks them. A new email gets an account on its first code;
+// a database trigger (supabase/signup.sql) makes its username from the email.
 const PW_MIN = 8;
 const HERE = () => location.origin + location.pathname;
 let authEmail = "", resetVerified = false, resendUntil = 0, resendTick = null;
@@ -1205,9 +1272,6 @@ const PHONE_HELP = "Enter the phone with its country code, like +91 98765 43210,
 function authView(v) {
   if (v !== "reset" && resetVerified) { resetVerified = false; sb?.auth.signOut(); }
   document.querySelectorAll(".auth-view").forEach((x) => (x.hidden = x.dataset.view !== v));
-  // the two tabs only make sense on the two main screens
-  $("#authTabs").hidden = v !== "signin" && v !== "signup";
-  document.querySelectorAll("#authTabs [data-go]").forEach((t) => t.setAttribute("aria-selected", t.dataset.go === v));
   document.querySelectorAll(".auth .err").forEach((e) => (e.hidden = true));
   document.querySelectorAll(".auth .em-to").forEach((b) => (b.textContent = authEmail));
   if (v === "reset") { $("#rsCode").disabled = false; $("#rsCode").closest(".auth-form").querySelector(".lbl").hidden = false; $("#rsCode").hidden = false; }
@@ -1236,7 +1300,7 @@ function nice(error, where) {
   if (/should be different/i.test(m)) return "Choose a password that's different from your old one.";
   if (/weak|pwned|easy to guess/i.test(m)) return "That password is too easy to guess. Choose a stronger one.";
   if (/password should be at least/i.test(m)) return `Use at least ${PW_MIN} characters.`;
-  if (/database error saving new user/i.test(m)) return "Couldn't create the account. Check the username, and the invite code if you typed one.";
+  if (/database error saving new user/i.test(m)) return "Couldn't create the account. Try again, or tell the admin.";
   if (/signups? not allowed|signup.*disabled/i.test(m)) return "Creating accounts is switched off. Ask the admin.";
   if (/error sending|smtp|sending.*email/i.test(m)) return "We couldn't send the email. Ask the admin to check the email settings.";
   if (/unable to validate email|invalid.*email/i.test(m)) return "That email address doesn't look right.";
@@ -1259,22 +1323,10 @@ document.querySelectorAll(".auth .eye").forEach((b) => b.addEventListener("click
 }));
 document.querySelectorAll(".auth [data-go]").forEach((b) => b.addEventListener("click", () => {
   if (b.dataset.go === "forgot") $("#fgEmail").value = $("#email").value.trim();
-  if (b.dataset.go === "codein" && !$("#ciEmail").value) $("#ciEmail").value = $("#email").value.trim() || authEmail;
-  if (b.dataset.go === "signin" && authEmail) $("#email").value = authEmail;
+  if (b.dataset.go === "signin" && !$("#email").value) $("#email").value = $("#stEmail").value.trim() || authEmail;
+  if (b.dataset.go === "start") { clearPending(); if (!$("#stEmail").value) $("#stEmail").value = $("#email").value.trim() || authEmail; }
   authView(b.dataset.go);
 }));
-// invite code: optional, folded away until asked for
-function openCode(open) { $("#codeWrap").hidden = !open; $("#haveCode").setAttribute("aria-expanded", open); $("#haveCode").textContent = open ? "I don't have a code" : "Have an invite code?"; if (!open) $("#suCode").value = ""; }
-$("#haveCode").addEventListener("click", () => { const open = $("#codeWrap").hidden; openCode(open); if (open) $("#suCode").focus(); });
-// password strength: a rough guide, so people pick something better than "password1"
-$("#suPw").addEventListener("input", (e) => {
-  const v = e.target.value; let sc = 0;
-  if (v.length >= PW_MIN) sc++; if (v.length >= 12) sc++; if (/[a-z]/.test(v) && /[A-Z]/.test(v) || /\d/.test(v) && /[a-z]/i.test(v)) sc++; if (/[^a-z0-9]/i.test(v)) sc++;
-  if (v.length < PW_MIN) sc = v ? 1 : 0;
-  $("#pwMeter").dataset.s = sc;
-  $("#pwMeterTxt").textContent = !v ? "Use 8 or more characters. Longer is stronger." : v.length < PW_MIN ? `${PW_MIN - v.length} more character${PW_MIN - v.length === 1 ? "" : "s"} needed.` : ["", "Weak. Add more characters.", "Okay. A longer one is safer.", "Good password.", "Strong password."][sc];
-});
-$("#suUser").addEventListener("input", (e) => { const v = e.target.value.toLowerCase().replace(/\s+/g, "_"); if (v !== e.target.value) e.target.value = v; });
 for (const id of ["#vfCode", "#rsCode", "#cvCode"]) $(id).addEventListener("input", (e) => { e.target.value = e.target.value.replace(/\D/g, ""); });
 
 // SIGN IN
@@ -1296,35 +1348,6 @@ $("#authForm").addEventListener("submit", async (e) => {
   });
 });
 
-// CREATE ACCOUNT
-$("#signupForm").addEventListener("submit", async (e) => {
-  e.preventDefault(); if (!sb) return;
-  const f = e.currentTarget, user = $("#suUser").value.trim().toLowerCase(), email = $("#suEmail").value.trim().toLowerCase();
-  const pw = $("#suPw").value, pw2 = $("#suPw2").value, code = $("#suCode").value.trim().toUpperCase();
-  if (!/^[a-z0-9_]{3,20}$/.test(user)) return formErr(f, "Username needs 3 to 20 characters: letters, numbers or _ (no spaces).", $("#suUser"));
-  if (!okEmail(email)) return formErr(f, "Enter a valid email address. You'll need it to reset your password.", $("#suEmail"));
-  if (pw.length < PW_MIN) return formErr(f, `Password needs at least ${PW_MIN} characters.`, $("#suPw"));
-  if (pw !== pw2) return formErr(f, "The two passwords don't match.", $("#suPw2"));
-  const phone = normPhone($("#suPhone").value);
-  if (phone && !okPhone(phone)) return formErr(f, PHONE_HELP, $("#suPhone"));
-  await busy(f, "Creating account…", async () => {
-    const { data: chk, error: e1 } = await sb.rpc("check_signup", { p_code: code, p_username: user });
-    if (e1) return formErr(f, /could not find|does not exist|schema cache/i.test(e1.message) ? "Sign-up isn't set up yet. Ask the admin to run signup.sql." : nice(e1, "signup"));
-    if (chk === "username_taken") return formErr(f, `@${user} is taken. Try another username.`, $("#suUser"));
-    if (chk === "bad_username") return formErr(f, "Username needs 3 to 20 characters: letters, numbers or _.", $("#suUser"));
-    if (chk === "bad_code") { openCode(true); return formErr(f, "That invite code isn't valid, has expired or is used up. Check it, or clear the box to sign up without one.", $("#suCode")); }
-    const { data, error } = await sb.auth.signUp({ email, password: pw, options: { data: { username: user, ...(code ? { invite_code: code } : {}), ...(phone ? { phone } : {}) }, emailRedirectTo: HERE() } });
-    if (error) return formErr(f, nice(error, "signup"));
-    if (data.user && Array.isArray(data.user.identities) && data.user.identities.length === 0) {
-      return formErr(f, "An account with this email already exists. Sign in, or use Forgot password.", $("#suEmail"));
-    }
-    authEmail = email;
-    for (const id of ["#suPw", "#suPw2", "#suCode"]) $(id).value = "";
-    if (data.session) return startCloud(data.user); // email confirmation is switched off
-    startResend(); authView("verify");
-  });
-});
-
 // CONFIRM EMAIL WITH THE CODE
 $("#verifyForm").addEventListener("submit", async (e) => {
   e.preventDefault(); if (!sb) return;
@@ -1339,23 +1362,27 @@ $("#verifyForm").addEventListener("submit", async (e) => {
   });
 });
 
-// SIGN IN WITH AN EMAIL CODE (no password)
-// shouldCreateUser: false means this never makes new accounts; sign-up stays behind the invite code.
+// EMAIL CODE: the main way in, for new and returning people alike.
+// Supabase makes the account on the first code, but it stays unconfirmed (and unusable) until the code is typed.
+let codeSent = { email: "", at: 0 };
 async function sendLoginCode(email) {
-  const { error } = await sb.auth.signInWithOtp({ email, options: { shouldCreateUser: false, emailRedirectTo: HERE() } });
-  if (error && /signups? not allowed|user not found|not found/i.test(error.message)) return "There's no account with this email. Check for typos, or create an account first.";
-  return error ? nice(error) : null;
+  const { error } = await sb.auth.signInWithOtp({ email, options: { shouldCreateUser: true, emailRedirectTo: HERE() } });
+  if (error && /signups? not allowed|signup.*disabled/i.test(error.message)) return "New accounts are switched off right now. If you already have one, check the email for typos.";
+  if (error) return nice(error);
+  codeSent = { email, at: Date.now() }; return null;
 }
-$("#codeinForm").addEventListener("submit", async (e) => {
+$("#startForm").addEventListener("submit", async (e) => {
   e.preventDefault(); if (!sb) return;
-  const f = e.currentTarget, email = $("#ciEmail").value.trim().toLowerCase();
-  if (!okEmail(email)) return formErr(f, "Enter the email of your account.", $("#ciEmail"));
+  const f = e.currentTarget, email = $("#stEmail").value.trim().toLowerCase();
+  if (!okEmail(email)) return formErr(f, "Enter your full email, like you@example.com.", $("#stEmail"));
+  if (email === codeSent.email && Date.now() - codeSent.at < 6e4) { authEmail = email; setPending(); return authView("codeverify"); }   // a code is already on its way
   await busy(f, "Sending…", async () => {
     const msg = await sendLoginCode(email);
-    if (msg) return formErr(f, msg, $("#ciEmail"));
-    authEmail = email; startResend(); authView("codeverify");
+    if (msg) return formErr(f, msg, $("#stEmail"));
+    authEmail = email; setPending(); startResend(); authView("codeverify");
   });
 });
+$("#guestBtn").addEventListener("click", () => startGuest(true));
 $("#codeverifyForm").addEventListener("submit", async (e) => {
   e.preventDefault(); if (!sb) return;
   const f = e.currentTarget, token = $("#cvCode").value.trim();
@@ -1409,13 +1436,14 @@ document.querySelectorAll(".auth .resend").forEach((b) => b.addEventListener("cl
   if (!sb || !authEmail || Date.now() < resendUntil) return;
   const form = b.closest(".auth-view").querySelector("form");
   const k = b.dataset.kind;
-  if (k === "login") { const msg = await sendLoginCode(authEmail); if (msg) return formErr(form, msg); }
+  if (k === "login") { const msg = await sendLoginCode(authEmail); if (msg) return formErr(form, msg); setPending(); }
   else {
     const { error } = k === "signup" ? await sb.auth.resend({ type: "signup", email: authEmail, options: { emailRedirectTo: HERE() } }) : await sb.auth.resetPasswordForEmail(authEmail, { redirectTo: HERE() });
     if (error) return formErr(form, nice(error));
   }
   startResend(); toast("New code sent. Use the newest email.");
 }));
+for (const id of ["#signIn", "#signIn2"]) $(id).addEventListener("click", () => showAuth());
 $("#signOut").addEventListener("click", async () => { await sb.auth.signOut(); showAuth(); });
 $("#phoneRow").addEventListener("submit", async (e) => {
   e.preventDefault(); if (!sb || !uid) return;
@@ -1454,23 +1482,18 @@ async function boot() {
   }
   const cached = paintFromCache();
   if (cached) bootDone();   // show last-known tasks at once; the network catches up below
-  // no saved sign-in on this device: show the sign-in screen now, and let the buttons wait for the library
+  // no saved sign-in on this device: carry on without an account, or show the sign-in screen now while the library loads
   const early = !cached && !hasSession();
-  if (early) { showAuth(); bootDone(); }
+  if (early) { if (guestOn() && !pending()) startGuest(); else showAuth(); bootDone(); }
   try {
-    const { createClient } = await import(SUPABASE_CDN);
-    sb = createClient(cfg.supabaseUrl, cfg.supabaseKey, { auth: { persistSession: true, autoRefreshToken: true } }); sbReadyResolve();
+    await connect();
     const { data: { session } } = await sb.auth.getSession();
-    sb.auth.onAuthStateChange((ev) => { if (ev === "SIGNED_OUT" && uid) showAuth(); });
     if (session) { await startCloud(session.user); idleMedia(); } else if (!early || uid) showAuth();
   } catch (e) {
     console.error(e);
     if (cached) { setSync("offline"); toast("You're offline. Showing your saved tasks."); }   // keep working from the copy
-    else {
-      showAuth();
-      $("#authErr").textContent = "Couldn't reach Supabase. Check your internet and the keys in config.js.";
-      $("#authErr").hidden = false;
-    }
+    else if (!early) { showAuth(); formErr($("#startForm"), NO_NET); }
+    // otherwise nothing is lost: guests keep working, and the sign-in form tries the connection again when used
   }
   bootDone();
 }
